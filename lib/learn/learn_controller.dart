@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import '../data/db/storage_exception.dart';
 import 'adaptive_engine.dart';
 import 'content_store.dart';
 import 'learn_catalog.dart';
@@ -65,9 +66,17 @@ class LearnController extends ChangeNotifier {
 
   Future<void> init() async {
     final content = ContentStore.instance;
-    content.reset();
     final savedContent = await _repository.loadContent();
-    if (savedContent != null) content.loadFromJson(savedContent);
+    if (savedContent == null) {
+      // Բազան անհասանելի է՝ աշխատում ենք ներկառուցված կատալոգով։
+      content.reset();
+    } else {
+      content.replaceWith(
+        savedContent.subjects,
+        savedContent.questions,
+        customized: savedContent.customized,
+      );
+    }
 
     final loaded = await _repository.loadAccounts();
     _accounts = loaded.accounts;
@@ -119,20 +128,25 @@ class LearnController extends ChangeNotifier {
       salt: salt,
       hash: hashPassword(salt, password),
     );
+    final newProfile = LearnProfile(userId: account.id);
+    // Նախ բազան (մեկ տրանզակցիայով), հետո հիշողությունը՝ որ ձախողման
+    // դեպքում վիճակը չշեղվի։
+    try {
+      await _repository.createAccount(account, newProfile);
+    } catch (e) {
+      notifyListeners();
+      return _errorText(e);
+    }
     _accounts = [..._accounts, account];
     _adminSession = false;
     user = account;
-    profile = LearnProfile(userId: account.id);
-    try {
-      await _repository.saveAccounts(_accounts, account.id, adminOnly: adminOnlyLogin);
-      await _repository.saveProfile(profile!);
-    } catch (e) {
-      notifyListeners();
-      return '$e';
-    }
+    profile = newProfile;
     notifyListeners();
     return null;
   }
+
+  static String _errorText(Object e) =>
+      e is StorageException ? e.message : 'Չհաջողվեց պահել տվյալները։';
 
   static bool _isReservedName(String name) =>
       name.trim().toLowerCase() == adminUsername.toLowerCase();
@@ -177,7 +191,7 @@ class LearnController extends ChangeNotifier {
     user = found;
     profile = await _repository.loadProfile(found.id);
     try {
-      await _repository.saveAccounts(_accounts, found.id, adminOnly: adminOnlyLogin);
+      await _repository.setCurrentUser(found.id);
     } catch (_) {
       // Մուտքը աշխատում է նաև առանց հիշելու։
     }
@@ -191,7 +205,7 @@ class LearnController extends ChangeNotifier {
     user = null;
     profile = null;
     try {
-      await _repository.saveAccounts(_accounts, null, adminOnly: adminOnlyLogin);
+      await _repository.setCurrentUser(null);
     } catch (_) {
       // անտեսվում է
     }
@@ -238,15 +252,17 @@ class LearnController extends ChangeNotifier {
 
   List<LearnAccount> get accounts => List.unmodifiable(_accounts);
 
-  Future<String?> _persistContent() async {
+  /// Կատարում է բազայի գրառումը և թարմացնում էկրանը. սխալի դեպքում
+  /// վերադարձնում է հաղորդագրությունը։
+  Future<String?> _persist(Future<void> Function() write) async {
     try {
-      await _repository.saveContent(ContentStore.instance.toJson());
+      await write();
+      return null;
     } catch (e) {
-      return e is StateError ? e.message : '$e';
+      return _errorText(e);
     } finally {
       notifyListeners();
     }
-    return null;
   }
 
   Future<String?> saveSubject({
@@ -265,14 +281,18 @@ class LearnController extends ChangeNotifier {
     );
     if (duplicate) return 'Այս անունով առարկա արդեն կա։';
     final store = ContentStore.instance;
+    final subjectId = id ?? store.newId('s');
     store.upsertSubject(LearnSubject(
-      id: id ?? store.newId('s'),
+      id: subjectId,
       title: cleanTitle,
       group: cleanGroup,
       colorValue: colorValue,
       topics: const [],
     ));
-    return _persistContent();
+    // Պահվում է store-ի տարբերակը, որը գոյություն ունեցող առարկայի դեպքում
+    // պահպանել է թեմաները և codeLanguage-ը։
+    final saved = store.subjects.firstWhere((s) => s.id == subjectId);
+    return _persist(() => _repository.upsertSubject(saved));
   }
 
   Future<String?> deleteSubject(String id) async {
@@ -280,7 +300,7 @@ class LearnController extends ChangeNotifier {
     ContentStore.instance.removeSubject(id);
     profile?.subjects.remove(id);
     await _save();
-    return _persistContent();
+    return _persist(() => _repository.deleteSubject(id));
   }
 
   Future<String?> saveTopic({
@@ -299,25 +319,33 @@ class LearnController extends ChangeNotifier {
     );
     if (duplicate) return 'Այս առարկայում նման թեմա արդեն կա։';
     final store = ContentStore.instance;
-    store.upsertTopic(Topic(
+    final topic = Topic(
       id: id ?? store.newId('$subjectId.t'),
       subjectId: subjectId,
       title: cleanTitle,
       tip: tip.trim(),
-    ));
-    return _persistContent();
+    );
+    store.upsertTopic(topic);
+    return _persist(() => _repository.upsertTopic(topic));
   }
 
   Future<String?> deleteTopic(String topicId) async {
     if (!isAdmin) return _notAdmin;
     ContentStore.instance.removeTopic(topicId);
-    return _persistContent();
+    return _persist(() => _repository.deleteTopic(topicId));
   }
 
   Future<String?> moveTopic(String topicId, int delta) async {
     if (!isAdmin) return _notAdmin;
     ContentStore.instance.moveTopic(topicId, delta);
-    return _persistContent();
+    final topic = topicById(topicId);
+    final subject = topic == null ? null : subjectById(topic.subjectId);
+    if (subject == null) {
+      notifyListeners();
+      return null;
+    }
+    final order = [for (final t in subject.topics) t.id];
+    return _persist(() => _repository.reorderTopics(subject.id, order));
   }
 
   /// Պահում է հարցը (նոր կամ խմբագրված)։ [question.id]-ն պետք է լինի ունիկալ։
@@ -325,27 +353,20 @@ class LearnController extends ChangeNotifier {
     if (!isAdmin) return _notAdmin;
     if (topicById(question.topicId) == null) return 'Թեման չի գտնվել։';
     ContentStore.instance.upsertQuestion(question);
-    return _persistContent();
+    return _persist(() => _repository.upsertQuestion(question));
   }
 
   Future<String?> deleteQuestion(String topicId, String questionId) async {
     if (!isAdmin) return _notAdmin;
     ContentStore.instance.removeQuestion(topicId, questionId);
-    return _persistContent();
+    return _persist(() => _repository.deleteQuestion(questionId));
   }
 
   /// Միացնում/անջատում է «միայն ադմինները կարող են մուտք գործել» ռեժիմը։
   Future<String?> setAdminOnlyLogin(bool value) async {
     if (!isAdmin) return _notAdmin;
     adminOnlyLogin = value;
-    try {
-      await _repository.saveAccounts(_accounts, _adminSession ? null : user?.id, adminOnly: adminOnlyLogin);
-    } catch (e) {
-      notifyListeners();
-      return e is StateError ? e.message : '$e';
-    }
-    notifyListeners();
-    return null;
+    return _persist(() => _repository.setAdminOnly(value));
   }
 
   /// Ադմինը ստեղծում է հաշիվ՝ առանց ինքը դուրս գալու։
@@ -365,13 +386,9 @@ class LearnController extends ChangeNotifier {
       salt: salt,
       hash: hashPassword(salt, password),
     );
+    final error = await _persist(() => _repository.addAccount(account));
+    if (error != null) return error;
     _accounts = [..._accounts, account];
-    try {
-      await _repository.saveAccounts(_accounts, _adminSession ? null : user?.id, adminOnly: adminOnlyLogin);
-    } catch (e) {
-      notifyListeners();
-      return e is StateError ? e.message : '$e';
-    }
     notifyListeners();
     return null;
   }
@@ -379,13 +396,9 @@ class LearnController extends ChangeNotifier {
   /// Վերադարձնում է ստանդարտ նյութերը՝ ջնջելով ադմինի բոլոր փոփոխությունները։
   Future<String?> resetContent() async {
     if (!isAdmin) return _notAdmin;
+    final error = await _persist(_repository.resetContent);
+    if (error != null) return error;
     ContentStore.instance.reset();
-    try {
-      await _repository.deleteContent();
-    } catch (e) {
-      notifyListeners();
-      return e is StateError ? e.message : '$e';
-    }
     notifyListeners();
     return null;
   }

@@ -37,11 +37,7 @@ class _SubjectDialogState extends State<_SubjectDialog> {
     _name = TextEditingController(text: existing?.name ?? '');
     _teacher = TextEditingController(text: existing?.teacher ?? '');
     _room = TextEditingController(text: existing?.room ?? '');
-    _credits = TextEditingController(
-      text: (existing?.credits ?? 3).toStringAsFixed(
-        existing?.credits == existing?.credits.roundToDouble() ? 0 : 1,
-      ),
-    );
+    _credits = TextEditingController(text: formatNumber(existing?.credits ?? 3));
     _color = existing?.colorValue ?? subjectPalette.first;
   }
 
@@ -292,19 +288,23 @@ Future<ExamItem?> showExamEditor(
   BuildContext context, {
   required List<Subject> subjects,
   ExamItem? existing,
+  DateTime? when,
 }) {
   if (subjects.isEmpty) return Future.value();
   return showDialog<ExamItem>(
     context: context,
-    builder: (context) => _ExamDialog(subjects: subjects, existing: existing),
+    builder: (context) => _ExamDialog(subjects: subjects, existing: existing, when: when),
   );
 }
 
 class _ExamDialog extends StatefulWidget {
-  const _ExamDialog({required this.subjects, this.existing});
+  const _ExamDialog({required this.subjects, this.existing, this.when});
 
   final List<Subject> subjects;
   final ExamItem? existing;
+
+  /// Նոր քննության սկզբնական օրը և ժամը (օրինակ՝ օրացույցում ընտրված օրը)։
+  final DateTime? when;
 
   @override
   State<_ExamDialog> createState() => _ExamDialogState();
@@ -325,7 +325,9 @@ class _ExamDialogState extends State<_ExamDialog> {
     _location = TextEditingController(text: existing?.location ?? '');
     _notes = TextEditingController(text: existing?.notes ?? '');
     _subjectId = existing?.subjectId ?? widget.subjects.first.id;
-    _when = existing?.when ?? dateOnly(DateTime.now()).add(const Duration(days: 7, hours: 9));
+    _when = existing?.when ??
+        widget.when ??
+        dateOnly(DateTime.now()).add(const Duration(days: 7, hours: 9));
   }
 
   @override
@@ -450,17 +452,11 @@ class _GradeDialogState extends State<_GradeDialog> {
     super.initState();
     final existing = widget.existing;
     _title = TextEditingController(text: existing?.title ?? '');
-    _score = TextEditingController(text: existing == null ? '' : _num(existing.score));
-    _max = TextEditingController(text: existing == null ? '100' : _num(existing.maxScore));
-    _weight = TextEditingController(text: existing == null ? '1' : _num(existing.weight));
+    _score = TextEditingController(text: existing == null ? '' : formatNumber(existing.score));
+    _max = TextEditingController(text: existing == null ? '100' : formatNumber(existing.maxScore));
+    _weight = TextEditingController(text: existing == null ? '1' : formatNumber(existing.weight));
     _subjectId = existing?.subjectId ?? widget.subjects.first.id;
     _date = existing?.date ?? dateOnly(DateTime.now());
-  }
-
-  String _num(double value) {
-    return value == value.roundToDouble()
-        ? value.toStringAsFixed(0)
-        : value.toString();
   }
 
   @override
@@ -529,7 +525,7 @@ class _GradeDialogState extends State<_GradeDialog> {
                 firstDate: DateTime(2020),
                 lastDate: DateTime(2100),
               );
-              if (picked != null) setState(() => _date = picked);
+              if (picked != null && context.mounted) setState(() => _date = picked);
             },
           ),
         ],

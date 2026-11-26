@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/db/storage_exception.dart';
 import '../data/study_repository.dart';
 import '../logic/academics.dart';
 import '../models/study_data.dart';
@@ -118,7 +119,8 @@ class StudyController extends ChangeNotifier {
     final stored = await _repository.load();
     _apply(stored ?? StudyData.sample());
     if (stored == null) {
-      await _repository.save(_snapshot());
+      // Առաջին գործարկում՝ օրինակելի տվյալները գրվում են բազա։
+      await _persist(() => _repository.saveAll(_snapshot()));
     }
     notifyListeners();
   }
@@ -126,21 +128,14 @@ class StudyController extends ChangeNotifier {
   Future<void> setThemeMode(ThemeMode mode) async {
     themeMode = mode;
     notifyListeners();
-    await _persist();
+    await _persist(() => _repository.saveThemeMode(mode));
   }
 
   Future<String?> saveSubject(Subject subject) async {
     final name = subject.name.trim();
     if (name.isEmpty) return 'Գրեք առարկայի անունը։';
     final next = subject.copyWith(name: name);
-    final index = _subjects.indexWhere((item) => item.id == subject.id);
-    if (index >= 0) {
-      _subjects[index] = next;
-    } else {
-      _subjects.add(next);
-    }
-    notifyListeners();
-    return _persist();
+    return _upsert(_subjects, next, (item) => item.id, () => _repository.upsertSubject(next));
   }
 
   Future<String?> deleteSubject(String id) async {
@@ -152,91 +147,69 @@ class StudyController extends ChangeNotifier {
     _exams.removeWhere((item) => item.subjectId == id);
     _grades.removeWhere((item) => item.subjectId == id);
     notifyListeners();
-    return _persist();
+    // Բազայում կապված տողերը ջնջվում են կասկադով։
+    return _persist(() => _repository.deleteSubject(id));
   }
 
   Future<String?> saveLesson(Lesson lesson) async {
     if (lesson.title.trim().isEmpty) return 'Գրեք դասի թեման։';
     if (subjectById(lesson.subjectId) == null) return 'Ընտրեք առարկա։';
-    return _upsert(_lessons, lesson, (item) => item.id);
+    return _upsert(_lessons, lesson, (item) => item.id, () => _repository.upsertLesson(lesson));
   }
 
-  Future<String?> deleteLesson(String id) async {
-    _lessons.removeWhere((item) => item.id == id);
-    notifyListeners();
-    return _persist();
-  }
+  Future<String?> deleteLesson(String id) =>
+      _remove(_lessons, id, (item) => item.id, () => _repository.deleteLesson(id));
 
   Future<String?> saveNote(StudyNote note) async {
     if (note.title.trim().isEmpty) return 'Գրեք նշման վերնագիրը։';
     if (subjectById(note.subjectId) == null) return 'Ընտրեք առարկա։';
-    return _upsert(_notes, note, (item) => item.id);
+    return _upsert(_notes, note, (item) => item.id, () => _repository.upsertNote(note));
   }
 
-  Future<String?> deleteNote(String id) async {
-    _notes.removeWhere((item) => item.id == id);
-    notifyListeners();
-    return _persist();
-  }
+  Future<String?> deleteNote(String id) =>
+      _remove(_notes, id, (item) => item.id, () => _repository.deleteNote(id));
 
   Future<String?> saveResource(StudyResource resource) async {
     if (resource.title.trim().isEmpty) return 'Գրեք աղբյուրի անունը։';
     if (resource.detail.trim().isEmpty) return 'Գրեք հղում կամ կարճ բացատրություն։';
     if (subjectById(resource.subjectId) == null) return 'Ընտրեք առարկա։';
-    return _upsert(_resources, resource, (item) => item.id);
+    return _upsert(
+      _resources,
+      resource,
+      (item) => item.id,
+      () => _repository.upsertResource(resource),
+    );
   }
 
-  Future<String?> deleteResource(String id) async {
-    _resources.removeWhere((item) => item.id == id);
-    notifyListeners();
-    return _persist();
-  }
+  Future<String?> deleteResource(String id) =>
+      _remove(_resources, id, (item) => item.id, () => _repository.deleteResource(id));
 
   Future<String?> saveHomework(HomeworkItem item) async {
     if (item.title.trim().isEmpty) return 'Գրեք վերնագիր։';
     if (subjectById(item.subjectId) == null) return 'Ընտրեք առարկա։';
-    final index = _homework.indexWhere((entry) => entry.id == item.id);
-    if (index >= 0) {
-      _homework[index] = item;
-    } else {
-      _homework.add(item);
-    }
-    notifyListeners();
-    return _persist();
+    return _upsert(_homework, item, (entry) => entry.id, () => _repository.upsertHomework(item));
   }
 
   Future<String?> setHomeworkStatus(String id, TaskStatus status) async {
     final index = _homework.indexWhere((item) => item.id == id);
     if (index < 0) return 'Այս աշխատանքն արդեն չկա։';
-    _homework[index] = _homework[index].copyWith(status: status);
+    final next = _homework[index].copyWith(status: status);
+    _homework[index] = next;
     notifyListeners();
-    return _persist();
+    return _persist(() => _repository.upsertHomework(next));
   }
 
-  Future<String?> deleteHomework(String id) async {
-    _homework.removeWhere((item) => item.id == id);
-    notifyListeners();
-    return _persist();
-  }
+  Future<String?> deleteHomework(String id) =>
+      _remove(_homework, id, (item) => item.id, () => _repository.deleteHomework(id));
 
   Future<String?> saveExam(ExamItem item) async {
     if (item.title.trim().isEmpty) return 'Գրեք վերնագիր։';
     if (subjectById(item.subjectId) == null) return 'Ընտրեք առարկա։';
-    final index = _exams.indexWhere((entry) => entry.id == item.id);
-    if (index >= 0) {
-      _exams[index] = item;
-    } else {
-      _exams.add(item);
-    }
-    notifyListeners();
-    return _persist();
+    return _upsert(_exams, item, (entry) => entry.id, () => _repository.upsertExam(item));
   }
 
-  Future<String?> deleteExam(String id) async {
-    _exams.removeWhere((item) => item.id == id);
-    notifyListeners();
-    return _persist();
-  }
+  Future<String?> deleteExam(String id) =>
+      _remove(_exams, id, (item) => item.id, () => _repository.deleteExam(id));
 
   Future<String?> saveGrade(GradeItem item) async {
     if (item.title.trim().isEmpty) return 'Գրեք վերնագիր։';
@@ -246,21 +219,11 @@ class StudyController extends ChangeNotifier {
       return 'Ստացած միավորը պետք է լինի 0-ից մինչև առավելագույնը։';
     }
     if (item.weight <= 0) return 'Կարևորությունը պետք է մեծ լինի զրոյից։';
-    final index = _grades.indexWhere((entry) => entry.id == item.id);
-    if (index >= 0) {
-      _grades[index] = item;
-    } else {
-      _grades.add(item);
-    }
-    notifyListeners();
-    return _persist();
+    return _upsert(_grades, item, (entry) => entry.id, () => _repository.upsertGrade(item));
   }
 
-  Future<String?> deleteGrade(String id) async {
-    _grades.removeWhere((item) => item.id == id);
-    notifyListeners();
-    return _persist();
-  }
+  Future<String?> deleteGrade(String id) =>
+      _remove(_grades, id, (item) => item.id, () => _repository.deleteGrade(id));
 
   void _apply(StudyData data) {
     _subjects = [...data.subjects];
@@ -286,7 +249,13 @@ class StudyController extends ChangeNotifier {
     );
   }
 
-  Future<String?> _upsert<T>(List<T> items, T item, String Function(T item) idOf) async {
+  /// Թարմացնում է ցանկը հիշողության մեջ և գրում նույն տարրը բազա։
+  Future<String?> _upsert<T>(
+    List<T> items,
+    T item,
+    String Function(T item) idOf,
+    Future<void> Function() write,
+  ) {
     final index = items.indexWhere((entry) => idOf(entry) == idOf(item));
     if (index >= 0) {
       items[index] = item;
@@ -294,15 +263,27 @@ class StudyController extends ChangeNotifier {
       items.add(item);
     }
     notifyListeners();
-    return _persist();
+    return _persist(write);
   }
 
-  Future<String?> _persist() async {
+  Future<String?> _remove<T>(
+    List<T> items,
+    String id,
+    String Function(T item) idOf,
+    Future<void> Function() write,
+  ) {
+    items.removeWhere((item) => idOf(item) == id);
+    notifyListeners();
+    return _persist(write);
+  }
+
+  /// Կատարում է բազայի գրառումը. սխալի դեպքում վերադարձնում է հաղորդագրությունը։
+  Future<String?> _persist(Future<void> Function() write) async {
     try {
-      await _repository.save(_snapshot());
+      await write();
       return null;
-    } catch (_) {
-      return 'Չհաջողվեց պահել փոփոխությունը այս սարքում։';
+    } catch (e) {
+      return e is StorageException ? e.message : 'Չհաջողվեց պահել փոփոխությունը այս սարքում։';
     }
   }
 }

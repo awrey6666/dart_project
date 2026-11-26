@@ -47,6 +47,12 @@ String formatPercent(double? value) {
   return '${value.toStringAsFixed(1)}%';
 }
 
+/// Ամբողջ թվերը՝ առանց ստորակետի («3»), մնացածը՝ ինչպես կա («2.25»)։
+String formatNumber(double value) {
+  if (value.isNaN || value.isInfinite) return '0';
+  return value == value.roundToDouble() ? value.toStringAsFixed(0) : value.toString();
+}
+
 DateTime dateOnly(DateTime date) => DateTime(date.year, date.month, date.day);
 
 bool sameDay(DateTime a, DateTime b) =>

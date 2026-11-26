@@ -5,12 +5,15 @@ import 'question_bank.dart';
 /// Ուսումնական նյութերի ընթացիկ վիճակը՝ առարկաներ, թեմաներ և հարցեր։
 ///
 /// Սկզբում այն համընկնում է ներկառուցված կատալոգի ([builtinSubjects]) և հարցերի
-/// ([QuestionBank.all]) հետ։ Երբ ադմինը ինչ-որ բան փոխում է, ամբողջ վիճակը
-/// պահվում է JSON ֆայլում (տե՛ս `LearnRepository.saveContent`) և հաջորդ
-/// գործարկման ժամանակ բեռնվում է այնտեղից։ Այսինքն՝ փոփոխությունից հետո ֆայլը
-/// դառնում է «ճշմարտության աղբյուր», իսկ ներկառուցվածը՝ միայն սկզբնական տարբերակ։
+/// ([QuestionBank.all]) հետ։ Գործարկման ժամանակ վիճակը բեռնվում է SQL բազայից
+/// (տե՛ս `LearnRepository.loadContent`), իսկ ադմինի յուրաքանչյուր փոփոխություն
+/// գրվում է այնտեղ։ Քանի դեռ ադմինը ոչինչ չի փոխել ([customized] = false),
+/// բազան ամեն գործարկման թարմացվում է ներկառուցված կատալոգից։
 class ContentStore {
   ContentStore._();
+
+  /// Ժամանակավոր, անկախ օրինակ (օրինակ՝ հին ֆայլը վավերացնելու համար)։
+  factory ContentStore.scratch() = ContentStore._;
 
   static final ContentStore instance = ContentStore._();
 
@@ -52,6 +55,23 @@ class ContentStore {
     _questions = null;
     customized = false;
   }
+
+  /// Փոխարինում է ամբողջ վիճակը բազայից բեռնված տվյալներով։
+  void replaceWith(
+    List<LearnSubject> subjects,
+    List<Question> questions, {
+    required bool customized,
+  }) {
+    _subjects = List<LearnSubject>.of(subjects);
+    _questions = _groupQuestions(questions);
+    this.customized = customized;
+  }
+
+  /// Բոլոր հարցերը՝ առարկաների և թեմաների հերթականությամբ։
+  List<Question> get allQuestions => [
+    for (final s in _subjects)
+      for (final t in s.topics) ...?_byTopic[t.id],
+  ];
 
   /// Նոր յուրահատուկ նույնացուցիչ։ [prefix]-ը օգնում է կարդալ ֆայլը։
   String newId(String prefix) =>
@@ -210,11 +230,7 @@ class ContentStore {
           ],
         },
     ],
-    'questions': [
-      for (final s in _subjects)
-        for (final t in s.topics)
-          for (final q in _byTopic[t.id] ?? const <Question>[]) q.toJson(),
-    ],
+    'questions': [for (final q in allQuestions) q.toJson()],
   };
 
   /// Բեռնում է պահված նյութերը։ Վնասված տվյալի դեպքում վիճակը չի փոխվում։

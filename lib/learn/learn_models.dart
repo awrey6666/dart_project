@@ -155,7 +155,7 @@ class Question {
     switch (type) {
       case QuestionType.multipleChoice:
       case QuestionType.trueFalse:
-        return options[answerIndex];
+        return answerIndex >= 0 && answerIndex < options.length ? options[answerIndex] : '';
       case QuestionType.fillBlank:
       case QuestionType.code:
         return accepted.isEmpty ? '' : accepted.first;
@@ -168,7 +168,8 @@ class Question {
         return options.join(' → ');
       case QuestionType.matching:
         return [
-          for (var i = 0; i < options.length; i++) '${options[i]} — ${rights[i]}',
+          for (var i = 0; i < options.length && i < rights.length; i++)
+            '${options[i]} — ${rights[i]}',
         ].join('\n');
       case QuestionType.open:
         return keywords.isEmpty ? '' : 'Հիմնաբառեր՝ ${keywords.join(', ')}';

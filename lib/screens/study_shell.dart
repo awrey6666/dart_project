@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../learn/learn_page.dart';
 import '../learn/profile_page.dart';
+import '../widgets/app_logo.dart';
 import 'dashboard_page.dart';
 import 'calendar_page.dart';
 import 'homework_page.dart';
@@ -70,7 +71,9 @@ class _StudyShellState extends State<StudyShell> {
       goTo: (index) => setState(() => _index = index),
       child: Scaffold(
         appBar: AppBar(
-          title: Text(titles[_index]),
+          centerTitle: false,
+          // Լոգոն անվան փոխարեն, կողքին՝ ընթացիկ էջի անունը։
+          title: AppLogoTitle(titles[_index]),
           actions: [
             IconButton(
               tooltip: 'Պրոֆիլ',

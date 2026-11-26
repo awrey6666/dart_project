@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../screens/study_shell.dart';
+import '../widgets/app_logo.dart';
 import 'admin_page.dart';
 import 'learn_scope.dart';
 
@@ -77,14 +78,11 @@ class _AuthPageState extends State<AuthPage> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Icon(Icons.school, size: 48, color: scheme.primary),
-                      const SizedBox(height: 8),
-                      Text(
-                        'StudyMate',
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.headlineMedium,
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 24),
+                        child: AppLogo(height: 80),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 8),
                       Text(
                         'Ուսուցում և գիտելիքների զարգացում՝ խաղի միջոցով',
                         textAlign: TextAlign.center,

@@ -187,20 +187,15 @@ class _CalendarPageState extends State<CalendarPage> {
   }
 
   Future<void> _addExam() async {
-    final subjectId = await _pickSubject();
-    if (subjectId == null || !mounted) return;
-    final subjects = StudyScope.of(context).subjects;
-    final exam = await showExamEditor(context, subjects: subjects);
-    if (exam == null || !mounted) return;
-    final dated = ExamItem(
-      id: exam.id,
-      subjectId: subjectId,
-      title: exam.title,
-      when: DateTime(_selected.year, _selected.month, _selected.day, exam.when.hour, exam.when.minute),
-      location: exam.location,
-      notes: exam.notes,
+    // Խմբագրիչը ինքն է առաջարկում առարկան, օրը և ժամը. այստեղ միայն
+    // սկզբնական օրն է ընտրված օրացույցի օրը (ժամը 09:00)։
+    final exam = await showExamEditor(
+      context,
+      subjects: StudyScope.of(context).subjects,
+      when: DateTime(_selected.year, _selected.month, _selected.day, 9),
     );
-    final message = await StudyScope.of(context).saveExam(dated);
+    if (exam == null || !mounted) return;
+    final message = await StudyScope.of(context).saveExam(exam);
     if (!mounted) return;
     showStudyMessage(context, message);
   }

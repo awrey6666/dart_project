@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/app_logo.dart';
 import '../widgets/study_widgets.dart';
 import 'content_store.dart';
 import 'learn_catalog.dart';
+import 'learn_controller.dart';
 import 'learn_models.dart';
 import 'learn_scope.dart';
 
 // ---------------------------------------------------------------------------
 // Ադմինի վահանակ՝ առարկաներ → թեմաներ → հարցեր։ Հասանելի է միայն ադմիններին։
-// Բոլոր փոփոխությունները պահվում են հավելվածի ֆայլերում (learn.content.json),
-// կոդը փոխելու կարիք չկա։
+// Բոլոր փոփոխությունները պահվում են SQL բազայում (usoum.db), կոդը փոխելու
+// կարիք չկա։
 // ---------------------------------------------------------------------------
 
 const _palette = <int>[
@@ -129,7 +131,8 @@ class AdminPage extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Ադմինի վահանակ'),
+        centerTitle: false,
+        title: const AppLogoTitle('Ադմինի վահանակ'),
         actions: [
           if (showLogout)
             IconButton(
@@ -404,6 +407,16 @@ class AdminSubjectPage extends StatelessWidget {
     if (context.mounted) showStudyMessage(context, error);
   }
 
+  Future<void> _moveTopic(
+    BuildContext context,
+    LearnController learn,
+    String topicId,
+    int delta,
+  ) async {
+    final error = await learn.moveTopic(topicId, delta);
+    if (context.mounted) showStudyMessage(context, error);
+  }
+
   @override
   Widget build(BuildContext context) {
     final learn = LearnScope.of(context);
@@ -481,20 +494,14 @@ class AdminSubjectPage extends StatelessWidget {
                           icon: const Icon(Icons.arrow_upward),
                           onPressed: i == 0
                               ? null
-                              : () async => showStudyMessage(
-                                    context,
-                                    await learn.moveTopic(subject.topics[i].id, -1),
-                                  ),
+                              : () => _moveTopic(context, learn, subject.topics[i].id, -1),
                         ),
                         IconButton(
                           tooltip: 'Ներքև',
                           icon: const Icon(Icons.arrow_downward),
                           onPressed: i == subject.topics.length - 1
                               ? null
-                              : () async => showStudyMessage(
-                                    context,
-                                    await learn.moveTopic(subject.topics[i].id, 1),
-                                  ),
+                              : () => _moveTopic(context, learn, subject.topics[i].id, 1),
                         ),
                         PopupMenuButton<String>(
                           onSelected: (value) {
@@ -1343,8 +1350,10 @@ class AdminUsersPage extends StatelessWidget {
                         : 'Մուտք գործել և գրանցվել կարող են բոլորը։',
                   ),
                   value: learn.adminOnlyLogin,
-                  onChanged: (value) async =>
-                      showStudyMessage(context, await learn.setAdminOnlyLogin(value)),
+                  onChanged: (value) async {
+                    final message = await learn.setAdminOnlyLogin(value);
+                    if (context.mounted) showStudyMessage(context, message);
+                  },
                 ),
               ),
               const SizedBox(height: 8),

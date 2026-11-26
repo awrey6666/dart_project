@@ -27,6 +27,9 @@ class _LessonPageState extends State<LessonPage> {
   Object? _answer;
   var _counter = 0;
   var _done = false;
+
+  /// Արդյունքները արդեն գրանցվում են (կամ գրանցվել են)՝ կրկնակի XP-ից խուսափելու համար։
+  var _finished = false;
   var _shownAt = DateTime.now();
 
   @override
@@ -45,6 +48,7 @@ class _LessonPageState extends State<LessonPage> {
       _summary = null;
       _answer = null;
       _done = false;
+      _finished = false;
     });
     _boot();
   }
@@ -79,6 +83,8 @@ class _LessonPageState extends State<LessonPage> {
 
   Future<void> _complete() async {
     final session = _session!;
+    if (_finished) return;
+    _finished = true;
     final learn = LearnScope.of(context);
     final summary = session.summary();
     final reward = await learn.finish(session);
@@ -118,14 +124,19 @@ class _LessonPageState extends State<LessonPage> {
     );
     if (leave != true || !mounted) return;
     final navigator = Navigator.of(context);
-    await LearnScope.of(context).finish(_session!);
+    final session = _session;
+    if (session != null && !_finished) {
+      _finished = true;
+      await LearnScope.of(context).finish(session);
+      if (!mounted) return;
+    }
     navigator.pop();
   }
 
   @override
   Widget build(BuildContext context) {
     final session = _session;
-    final canLeaveFreely = _done || session == null || session.answered == 0;
+    final canLeaveFreely = _done || _finished || session == null || session.answered == 0;
     return PopScope(
       canPop: canLeaveFreely,
       onPopInvokedWithResult: (didPop, _) {
@@ -180,7 +191,8 @@ class _LessonPageState extends State<LessonPage> {
     final session = _session!;
     final scheme = Theme.of(context).colorScheme;
     final outcome = _outcome;
-    final isLast = session.answered >= session.length;
+    // Վերջինն է, երբ հասել ենք դասի երկարությանը կամ հարցերն սպառվել են։
+    final isLast = !session.hasMore;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),

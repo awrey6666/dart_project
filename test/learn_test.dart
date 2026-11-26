@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'dart:math';
 
-import 'package:dart_project/learn/adaptive_engine.dart';
 import 'package:dart_project/learn/learn_catalog.dart';
 import 'package:dart_project/learn/learn_controller.dart';
 import 'package:dart_project/learn/learn_models.dart';
@@ -16,6 +15,9 @@ LearnController _controller([Directory? dir]) => LearnController(
 );
 
 void main() {
+  // SQL սքրիպտները բեռնվում են asset-ներից, ինչի համար պետք է binding։
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('every bank question belongs to a known topic and has unique id', () {
     final ids = <String>{};
     for (final q in QuestionBank.all) {

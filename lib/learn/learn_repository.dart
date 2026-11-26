@@ -1,121 +1,178 @@
-import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
+import '../data/db/account_dao.dart';
+import '../data/db/app_database.dart';
+import '../data/db/content_dao.dart';
+import '../data/db/legacy_json_import.dart';
+import '../data/db/profile_dao.dart';
+import '../data/db/storage_exception.dart';
+import 'learn_catalog.dart';
 import 'learn_models.dart';
+import 'question_bank.dart';
 
-/// Պահում է օգտատերերին և յուրաքանչյուրի առաջընթացը առանձին ֆայլում։
+/// Բազայից բեռնված ուսումնական նյութերը։
+typedef LearnContent = ({
+  List<LearnSubject> subjects,
+  List<Question> questions,
+  bool customized,
+});
+
+/// Հաշիվների, ուսումնական նյութերի և առաջընթացի պահոց՝ SQL բազայի վրա։
+///
+/// Բոլոր գրող մեթոդները սխալի դեպքում գցում են [StorageException]՝
+/// օգտատիրոջը ցույց տալու հաղորդագրությամբ։ Ընթերցող մեթոդները սխալի
+/// դեպքում վերադարձնում են անվտանգ դատարկ արժեք։
 class LearnRepository {
-  LearnRepository({Directory? directory}) : _directory = directory;
-
-  static const accountsFile = 'learn.accounts.json';
-  static const contentFile = 'learn.content.json';
+  LearnRepository({Directory? directory}) : _directory = directory; // ignore: prefer_initializing_formals
 
   final Directory? _directory;
+  Future<AppDatabase>? _db;
 
-  Directory get _dir {
-    final directory = _directory ?? _defaultDirectory();
-    if (!directory.existsSync()) {
-      directory.createSync(recursive: true);
+  Future<AppDatabase> get _database => _db ??= _open();
+
+  Future<AppDatabase> _open() async {
+    try {
+      final db = await AppDatabase.open(directory: _directory);
+      LegacyJsonImport(db).runOnce();
+      return db;
+    } catch (e) {
+      _db = null; // հաջորդ անգամ նորից փորձել
+      rethrow;
     }
-    return directory;
   }
 
-  Directory _defaultDirectory() {
-    final base = Platform.environment['LOCALAPPDATA'] ??
-        Platform.environment['HOME'] ??
-        Directory.systemTemp.path;
-    return Directory('$base${Platform.pathSeparator}Usoum');
+  Future<void> _write(String error, void Function(AppDatabase db) body) async {
+    try {
+      body(await _database);
+    } on StorageException {
+      rethrow;
+    } catch (e) {
+      debugPrint('LearnRepository write failed: $e');
+      throw StorageException(error, e);
+    }
   }
 
-  File _file(String name) => File('${_dir.path}${Platform.pathSeparator}$name');
+  // ----------------------------- Հաշիվներ -----------------------------
+
+  static const _accountsError = 'Չհաջողվեց պահել հաշիվները։';
 
   Future<({List<LearnAccount> accounts, String? currentId, bool adminOnly})> loadAccounts() async {
     try {
-      final file = _file(accountsFile);
-      if (!file.existsSync()) {
-        return (accounts: <LearnAccount>[], currentId: null, adminOnly: false);
-      }
-      final raw = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-      final accounts = (raw['users'] as List<dynamic>? ?? const [])
-          .map((e) => LearnAccount.fromJson(e as Map<String, dynamic>))
-          .toList();
+      final dao = AccountDao(await _database);
       return (
-        accounts: accounts,
-        currentId: raw['currentId'] as String?,
-        // Եթե կարգավորումը դեռ պահված չէ, սովորողները կարող են մուտք գործել։
-        adminOnly: raw['adminOnly'] == true,
+        accounts: dao.readAll(),
+        currentId: dao.currentUserId,
+        adminOnly: dao.adminOnly,
       );
-    } catch (_) {
+    } catch (e) {
+      debugPrint('LearnRepository.loadAccounts failed: $e');
       return (accounts: <LearnAccount>[], currentId: null, adminOnly: false);
     }
   }
 
+  /// Փոխարինում է ամբողջ ցանկը։ Ընթացիկ փոփոխությունների համար նախընտրելի են
+  /// [addAccount], [setCurrentUser] և [setAdminOnly]։
   Future<void> saveAccounts(
     List<LearnAccount> accounts,
     String? currentId, {
     bool adminOnly = false,
-  }) async {
-    try {
-      await _file(accountsFile).writeAsString(jsonEncode({
-        'users': accounts.map((a) => a.toJson()).toList(),
-        'currentId': currentId,
-        'adminOnly': adminOnly,
-      }));
-    } catch (_) {
-      throw StateError('Չհաջողվեց պահել հաշիվները։');
-    }
-  }
+  }) => _write(
+    _accountsError,
+    (db) => AccountDao(db).replaceAll(accounts, currentId: currentId, adminOnly: adminOnly),
+  );
 
-  /// Ադմինի խմբագրած նյութերը (առարկաներ, թեմաներ, հարցեր)։ `null`՝ եթե դեռ չկա։
-  Future<Map<String, dynamic>?> loadContent() async {
+  Future<void> addAccount(LearnAccount account) =>
+      _write(_accountsError, (db) => AccountDao(db).upsert(account));
+
+  /// Գրանցում՝ հաշիվը, նրա առաջընթացը և «ով է մուտք գործած» նշումը մեկ
+  /// տրանզակցիայով, որ ձախողման դեպքում կիսատ հաշիվ չմնա։
+  Future<void> createAccount(LearnAccount account, LearnProfile profile) => _write(
+    _accountsError,
+    (db) => db.transaction(() {
+      AccountDao(db).upsert(account);
+      ProfileDao(db).write(profile);
+      AccountDao(db).setCurrentUser(account.id);
+    }),
+  );
+
+  /// Հիշում է, թե ով է մուտք գործած (`null`՝ ոչ ոք)։
+  Future<void> setCurrentUser(String? id) =>
+      _write(_accountsError, (db) => AccountDao(db).setCurrentUser(id));
+
+  Future<void> setAdminOnly(bool value) =>
+      _write(_accountsError, (db) => AccountDao(db).setAdminOnly(value));
+
+  // ----------------------------- Նյութեր -----------------------------
+
+  static const _contentError = 'Չհաջողվեց պահել ուսումնական նյութերը։';
+
+  /// Ընթացիկ նյութերը բազայից։ Եթե ադմինը դեռ ոչինչ չի փոխել, աղյուսակները
+  /// նախ թարմացվում են ներկառուցված կատալոգից (նոր տարբերակի նյութերը
+  /// այդպես հասնում են օգտատիրոջը)։ `null`՝ բազան անհասանելի է։
+  Future<LearnContent?> loadContent() async {
     try {
-      final file = _file(contentFile);
-      if (!file.existsSync()) return null;
-      return jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-    } catch (_) {
+      final dao = ContentDao(await _database);
+      if (!dao.customized) {
+        dao.replaceAll(builtinSubjects, QuestionBank.all, customized: false);
+      }
+      final data = dao.readAll();
+      return (subjects: data.subjects, questions: data.questions, customized: dao.customized);
+    } catch (e) {
+      debugPrint('LearnRepository.loadContent failed: $e');
       return null;
     }
   }
 
-  Future<void> saveContent(Map<String, dynamic> content) async {
+  /// `true`, եթե ադմինը փոխել է նյութերը։
+  Future<bool> hasCustomContent() async {
     try {
-      // Նախ գրում ենք ժամանակավոր ֆայլում, որպեսզի ընդհատման դեպքում հին տարբերակը չկորչի։
-      final target = _file(contentFile);
-      final temp = _file('$contentFile.tmp');
-      await temp.writeAsString(jsonEncode(content));
-      await temp.rename(target.path);
+      return ContentDao(await _database).customized;
     } catch (_) {
-      throw StateError('Չհաջողվեց պահել ուսումնական նյութերը։');
+      return false;
     }
   }
 
-  Future<void> deleteContent() async {
-    try {
-      final file = _file(contentFile);
-      if (file.existsSync()) await file.delete();
-    } catch (_) {
-      throw StateError('Չհաջողվեց վերականգնել նյութերը։');
-    }
-  }
+  /// Վերադարձնում է ներկառուցված կատալոգը՝ ջնջելով ադմինի բոլոր փոփոխությունները։
+  Future<void> resetContent() => _write(
+    'Չհաջողվեց վերականգնել նյութերը։',
+    (db) => ContentDao(db).replaceAll(builtinSubjects, QuestionBank.all, customized: false),
+  );
+
+  Future<void> upsertSubject(LearnSubject subject) =>
+      _write(_contentError, (db) => ContentDao(db).upsertSubject(subject));
+
+  Future<void> deleteSubject(String id) =>
+      _write(_contentError, (db) => ContentDao(db).deleteSubject(id));
+
+  Future<void> upsertTopic(Topic topic) =>
+      _write(_contentError, (db) => ContentDao(db).upsertTopic(topic));
+
+  Future<void> deleteTopic(String id) =>
+      _write(_contentError, (db) => ContentDao(db).deleteTopic(id));
+
+  Future<void> reorderTopics(String subjectId, List<String> orderedIds) =>
+      _write(_contentError, (db) => ContentDao(db).reorderTopics(subjectId, orderedIds));
+
+  Future<void> upsertQuestion(Question question) =>
+      _write(_contentError, (db) => ContentDao(db).upsertQuestion(question));
+
+  Future<void> deleteQuestion(String id) =>
+      _write(_contentError, (db) => ContentDao(db).deleteQuestion(id));
+
+  // ----------------------------- Առաջընթաց -----------------------------
 
   Future<LearnProfile> loadProfile(String userId) async {
     try {
-      final file = _file('learn.profile.$userId.json');
-      if (!file.existsSync()) return LearnProfile(userId: userId);
-      return LearnProfile.fromJson(
-        jsonDecode(await file.readAsString()) as Map<String, dynamic>,
-      );
-    } catch (_) {
+      return ProfileDao(await _database).read(userId) ?? LearnProfile(userId: userId);
+    } catch (e) {
+      debugPrint('LearnRepository.loadProfile failed: $e');
       return LearnProfile(userId: userId);
     }
   }
 
-  Future<void> saveProfile(LearnProfile profile) async {
-    try {
-      await _file('learn.profile.${profile.userId}.json')
-          .writeAsString(jsonEncode(profile.toJson()));
-    } catch (_) {
-      throw StateError('Չհաջողվեց պահել առաջընթացը։');
-    }
-  }
+  Future<void> saveProfile(LearnProfile profile) =>
+      _write('Չհաջողվեց պահել առաջընթացը։', (db) => ProfileDao(db).write(profile));
 }

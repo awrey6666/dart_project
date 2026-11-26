@@ -196,10 +196,10 @@ class _QuestionViewState extends State<QuestionView> {
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           buildDefaultDragHandles: !widget.revealed,
-          onReorder: (oldIndex, newIndex) {
-            if (widget.revealed) return;
+          // onReorderItem-ը newIndex-ը տալիս է արդեն ճշգրտված (հանված տարրից հետո)։
+          onReorderItem: (oldIndex, newIndex) {
+            if (widget.revealed || oldIndex == newIndex) return;
             setState(() {
-              if (newIndex > oldIndex) newIndex -= 1;
               final item = _order.removeAt(oldIndex);
               _order.insert(newIndex, item);
             });

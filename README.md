@@ -37,10 +37,38 @@ In the panel you can:
 - restore the built-in content (menu in the panel),
 - log out (door icon).
 
-Edits are stored in `learn.content.json` next to the account files
-(`%LOCALAPPDATA%\Usoum` on Windows). Until the first edit the app uses the built-in
-catalog from `lib/learn/learn_catalog.dart` and `lib/learn/question_bank.dart`;
-after the first edit the JSON file is the source of truth.
+Edits are stored in the SQL database (see below). The built-in catalog from
+`lib/learn/learn_catalog.dart` and `lib/learn/question_bank.dart` is loaded into the same
+tables on first start; until the first admin edit it is refreshed from the built-in catalog
+on every launch, after the first edit the database is the source of truth.
+
+## Data storage (SQL database)
+
+Everything the app knows is stored on each PC in one SQLite database:
+
+    %LOCALAPPDATA%\Usoum\usoum.db
+
+| Area | Tables |
+| --- | --- |
+| Study planner | `study_subjects`, `study_lessons`, `study_notes`, `study_resources`, `study_homework`, `study_exams`, `study_grades` |
+| Accounts | `accounts` (+ current user / admin-only flag in `meta`) |
+| Learning content | `learn_subjects`, `learn_topics`, `learn_questions` |
+| Student progress | `profiles`, `profile_subjects`, `profile_topic_stats`, `profile_mistakes`, `profile_sessions`, `profile_achievements`, `profile_activity_days` |
+
+- The schema is plain SQL in `assets/sql/001_schema.sql`. A schema change is a new numbered
+  file in that folder added to `AssetSqlScripts.migrationPaths`; `AppDatabase` runs the files
+  in order until `PRAGMA user_version` matches and makes a `usoum.db.bak-v<n>` copy first.
+- Every change in the UI is written immediately with its own parameterised statement inside a
+  transaction (`lib/data/db/*_dao.dart`). Foreign keys with `ON DELETE CASCADE`, `STRICT`
+  tables and `CHECK` constraints keep the data consistent; WAL mode with `synchronous=FULL`
+  keeps the file safe across crashes and power loss.
+- On open the file is checked with `PRAGMA quick_check`; a damaged file is moved aside as
+  `usoum.db.corrupt-<time>` (never deleted) and a fresh database is created.
+- The SQLite engine is bundled by the `sqlite3` package (`sqlite3.dll` next to the exe),
+  nothing has to be installed on the PC.
+- First launch imports the old JSON files (`studymate.v3.json`, `learn.accounts.json`,
+  `learn.content.json`, `learn.profile.*.json`) from the same folder once; they are left in
+  place and no longer used.
 
 ### Closing student login
 

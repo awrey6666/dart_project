@@ -184,9 +184,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage> {
     _DetailSection.resources => 'Աղբյուրներ',
   };
 
-  String _credits(double credits) {
-    return credits == credits.roundToDouble() ? credits.toStringAsFixed(0) : credits.toString();
-  }
+  String _credits(double credits) => formatNumber(credits);
 
   Widget _recordList<T>({
     required List<T> items,

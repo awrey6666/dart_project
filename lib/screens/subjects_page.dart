@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../util/format.dart';
 import '../widgets/editors.dart';
 import '../widgets/study_widgets.dart';
 import 'study_scope.dart';
@@ -53,7 +54,7 @@ class SubjectsPage extends StatelessWidget {
                   final details = [
                     if (subject.teacher.isNotEmpty) subject.teacher,
                     if (subject.room.isNotEmpty) subject.room,
-                    '${subject.credits.toStringAsFixed(subject.credits == subject.credits.roundToDouble() ? 0 : 1)} կրեդիտ',
+                    '${formatNumber(subject.credits)} կրեդիտ',
                     if (average != null) 'միջին ${average.toStringAsFixed(1)}%',
                   ].join(' · ');
                   return StudyTile(

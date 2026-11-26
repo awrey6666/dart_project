@@ -30,6 +30,8 @@ Question _numeric(String id, String subjectId, String topicId, String prompt, do
 }
 
 void main() {
+  // SQL սքրիպտները բեռնվում են asset-ներից, ինչի համար պետք է binding։
+  TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;
 
   setUp(() {
@@ -197,13 +199,13 @@ void main() {
     await c.init();
     await _loginAdmin(c);
     await c.deleteTopic('math.logic');
-    final file = File('${dir.path}${Platform.pathSeparator}${LearnRepository.contentFile}');
-    expect(file.existsSync(), isTrue);
+    final repo = LearnRepository(directory: dir);
+    expect(await repo.hasCustomContent(), isTrue);
 
     expect(await c.resetContent(), isNull);
     expect(topicById('math.logic'), isNotNull);
     expect(QuestionBank.forTopic('math.logic'), isNotEmpty);
-    expect(file.existsSync(), isFalse);
+    expect(await repo.hasCustomContent(), isFalse);
   });
 
   test('subject with no topics does not break smart review', () async {

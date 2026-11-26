@@ -181,6 +181,10 @@ class LessonSession {
   int get answered => answers.length;
   bool get finished => answered >= length;
 
+  /// `true`, եթե [next]-ը դեռ կարող է հարց տալ (ֆոնդում կամ կրկնություններում)։
+  bool get hasMore =>
+      !finished && (_retry.isNotEmpty || pool.any((q) => !_used.contains(q.id)));
+
   /// Ընտրում է հաջորդ հարցը՝ ըստ ընթացիկ բարդության, նախորդ սխալների և տեսակների բազմազանության։
   Question? next() {
     if (finished) return current = null;
@@ -244,7 +248,10 @@ class LessonSession {
   }
 
   AnswerOutcome submit(Object? answer, int ms) {
-    final q = current!;
+    final q = current;
+    if (q == null) {
+      throw StateError('submit() called without an active question; call next() first.');
+    }
     final correct = q.check(answer);
     final retry = currentIsRetry;
 
