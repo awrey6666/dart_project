@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../learn/learn_page.dart';
+import '../learn/learn_scope.dart';
 import '../learn/profile_page.dart';
 import '../widgets/app_logo.dart';
+import '../widgets/user_avatar.dart';
 import 'dashboard_page.dart';
 import 'calendar_page.dart';
 import 'homework_page.dart';
@@ -23,6 +25,7 @@ class _StudyShellState extends State<StudyShell> {
   @override
   Widget build(BuildContext context) {
     final controller = StudyScope.of(context);
+    final user = LearnScope.of(context).user;
     const pages = [
       DashboardPage(),
       SubjectsPage(),
@@ -77,20 +80,28 @@ class _StudyShellState extends State<StudyShell> {
           actions: [
             IconButton(
               tooltip: 'Պրոֆիլ',
-              icon: const Icon(Icons.account_circle_outlined),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const ProfilePage()),
-              ),
+              icon: user == null
+                  ? const Icon(Icons.account_circle_outlined)
+                  : DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Theme.of(context).colorScheme.primary, width: 2),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(1.5),
+                        child: UserAvatar(name: user.name, avatar: user.avatar, radius: 14),
+                      ),
+                    ),
+              onPressed: () =>
+                  Navigator.of(context)
+                      .push(MaterialPageRoute<void>(builder: (_) => const ProfilePage())),
             ),
             PopupMenuButton<ThemeMode>(
               tooltip: 'Թեմա',
               icon: Icon(_themeIcon(controller.themeMode)),
               onSelected: controller.setThemeMode,
               itemBuilder: (context) => const [
-                PopupMenuItem(
-                  value: ThemeMode.system,
-                  child: Text('Ինչպես հեռախոսում'),
-                ),
+                PopupMenuItem(value: ThemeMode.system, child: Text('Ինչպես հեռախոսում')),
                 PopupMenuItem(value: ThemeMode.light, child: Text('Բաց թեմա')),
                 PopupMenuItem(value: ThemeMode.dark, child: Text('Մուգ թեմա')),
               ],
@@ -99,11 +110,13 @@ class _StudyShellState extends State<StudyShell> {
         ),
         body: Row(
           children: [
-            if (wide)
+            if (wide) ...[
               NavigationRail(
                 selectedIndex: _index,
                 onDestinationSelected: (index) => setState(() => _index = index),
                 labelType: NavigationRailLabelType.all,
+                groupAlignment: -0.85,
+                minWidth: 88,
                 destinations: [
                   for (final destination in destinations)
                     NavigationRailDestination(
@@ -113,7 +126,11 @@ class _StudyShellState extends State<StudyShell> {
                     ),
                 ],
               ),
-            Expanded(child: IndexedStack(index: _index, children: pages)),
+              const VerticalDivider(width: 1),
+            ],
+            Expanded(
+              child: IndexedStack(index: _index, children: pages),
+            ),
           ],
         ),
         bottomNavigationBar: wide

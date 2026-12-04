@@ -39,7 +39,9 @@ dependencies:
   crypto: ^3.0.6
   # SQLite բազա՝ բոլոր տվյալների պահպանման համար (տե՛ս lib/data/db)։
   sqlite3: ^3.9.1
-
+  # Արդեն կա sqlite3-ի միջոցով. օգտագործվում է Windows-ի ֆայլի ընտրության
+  # համակարգային պատուհանի համար (առանց native plugin-ի)։
+  ffi: ^2.2.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

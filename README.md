@@ -34,6 +34,9 @@ In the panel you can:
 - add / edit / delete **questions** of every type (choice, true/false, fill-in, numeric,
   ordering, matching, code, open),
 - create student accounts and close student login (**Users** icon in the panel),
+- open a student's page (tap the student in the list): GPA, subjects, progress, done and
+  unfinished homework, profile picture, reset the password (passwords are stored only as
+  salted hashes and are never shown) and block / unblock that one account,
 - restore the built-in content (menu in the panel),
 - log out (door icon).
 
@@ -58,6 +61,12 @@ Everything the app knows is stored on each PC in one SQLite database:
 - The schema is plain SQL in `assets/sql/001_schema.sql`. A schema change is a new numbered
   file in that folder added to `AssetSqlScripts.migrationPaths`; `AppDatabase` runs the files
   in order until `PRAGMA user_version` matches and makes a `usoum.db.bak-v<n>` copy first.
+  `002_students.sql` adds profile pictures, per-account blocking and gives every study
+  planner subject an owner, so each student has their own planner (planner data from older
+  versions is assigned to the remembered account, otherwise to the oldest one).
+- Profile pictures (JPG / PNG / WebP, up to 5 MB, checked by content and downscaled to
+  512 px) are stored as files in `%LOCALAPPDATA%\Usoum\avatars`; the database keeps only the
+  file name.
 - Every change in the UI is written immediately with its own parameterised statement inside a
   transaction (`lib/data/db/*_dao.dart`). Foreign keys with `ON DELETE CASCADE`, `STRICT`
   tables and `CHECK` constraints keep the data consistent; WAL mode with `synchronous=FULL`

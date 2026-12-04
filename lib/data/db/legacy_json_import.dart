@@ -34,8 +34,9 @@ class LegacyJsonImport {
   void runOnce() {
     if (_db.getFlag(_doneKey)) return;
     final dir = _db.directory;
-    _guard('study', () => _importStudy(dir));
+    // Նախ հաշիվները, որ հին պլանը տրվի նրա իրական տիրոջը։
     _guard('accounts', () => _importAccounts(dir));
+    _guard('study', () => _importStudy(dir));
     _guard('content', () => _importContent(dir));
     _guard('profiles', () => _importProfiles(dir));
     _db.setFlag(_doneKey, true);
@@ -60,12 +61,23 @@ class LegacyJsonImport {
     return jsonDecode(raw) as Map<String, dynamic>;
   }
 
+  /// Հին պլանը ընդհանուր էր բոլորի համար. այն տրվում է հիշված (վերջին մուտք
+  /// գործած) հաշվին, կամ ամենահին հաշվին, իսկ հաշիվ չլինելու դեպքում՝ առաջին
+  /// ստեղծվող հաշվին։
   void _importStudy(Directory dir) {
-    final dao = StudyDao(_db);
-    if (dao.hasData) return;
+    if (StudyDao(_db).hasData) return;
     final json = _readJson(_file(dir, studyFile));
     if (json == null) return;
-    dao.replaceAll(StudyData.fromJson(json));
+    final accounts = AccountDao(_db);
+    final all = accounts.readAll();
+    final current = accounts.currentUserId;
+    final owner = all.any((a) => a.id == current)
+        ? current
+        : (all.isEmpty ? null : all.first.id);
+    _db.transaction(() {
+      StudyDao(_db, owner).replaceAll(StudyData.fromJson(json));
+      if (owner == null) StudyDao.markPendingClaim(_db);
+    });
   }
 
   void _importAccounts(Directory dir) {

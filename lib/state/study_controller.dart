@@ -20,6 +20,21 @@ class StudyController extends ChangeNotifier {
   var _grades = <GradeItem>[];
   ThemeMode themeMode = ThemeMode.system;
 
+  /// Ում պլանն է բեռնված (մուտք գործած սովորողը)։ `null`՝ ոչ ոքինը։
+  String? get userId => _userId;
+  String? _userId;
+
+  /// `true`՝ քանի դեռ պլանը բեռնվում է բազայից։
+  bool get loading => _loading;
+  var _loading = false;
+
+  /// Վերջին բեռնման սխալը (`null`՝ սխալ չկա)։
+  String? get loadError => _loadError;
+  String? _loadError;
+
+  /// Զուգահեռ բեռնումներից հաշվի է առնվում միայն վերջինը։
+  var _loadGeneration = 0;
+
   List<Subject> get subjects {
     final copy = [..._subjects];
     copy.sort((a, b) => a.name.compareTo(b.name));
@@ -115,13 +130,56 @@ class StudyController extends ChangeNotifier {
     );
   }
 
+  /// Բեռնում է ընդհանուր կարգավորումները (թեման)։ Պլանը բեռնվում է մուտքից
+  /// հետո՝ [switchUser]-ով։ Նոր սովորողի պլանը դատարկ է. օրինակելի կամ
+  /// արհեստական տվյալներ չեն ավելացվում։
   Future<void> init() async {
-    final stored = await _repository.load();
-    _apply(stored ?? StudyData.sample());
-    if (stored == null) {
-      // Առաջին գործարկում՝ օրինակելի տվյալները գրվում են բազա։
-      await _persist(() => _repository.saveAll(_snapshot()));
+    themeMode = await _repository.loadThemeMode();
+    notifyListeners();
+  }
+
+  /// Փոխում է պլանի տիրոջը (մուտք / ելք / այլ սովորող)։
+  Future<void> switchUser(String? userId) async {
+    if (userId == _userId && _loadError == null) return;
+    _userId = userId;
+    _repository.ownerId = userId;
+    _apply(StudyData.empty(themeMode: themeMode));
+    if (userId == null) {
+      _loadGeneration++;
+      _loading = false;
+      _loadError = null;
+      notifyListeners();
+      return;
     }
+    await reload();
+  }
+
+  /// Նորից կարդում է ընթացիկ սովորողի պլանը բազայից։
+  Future<void> reload() async {
+    final userId = _userId;
+    if (userId == null) return;
+    final generation = ++_loadGeneration;
+    _loading = true;
+    _loadError = null;
+    notifyListeners();
+    try {
+      final data = await _repository.loadFor(userId);
+      if (generation != _loadGeneration) return;
+      _apply(StudyData(
+        subjects: data.subjects,
+        lessons: data.lessons,
+        notes: data.notes,
+        resources: data.resources,
+        homework: data.homework,
+        exams: data.exams,
+        grades: data.grades,
+        themeMode: themeMode,
+      ));
+    } catch (e) {
+      if (generation != _loadGeneration) return;
+      _loadError = e is StorageException ? e.message : 'Չհաջողվեց բեռնել ուսումնական պլանը։';
+    }
+    _loading = false;
     notifyListeners();
   }
 
@@ -234,19 +292,6 @@ class StudyController extends ChangeNotifier {
     _exams = [...data.exams];
     _grades = [...data.grades];
     themeMode = data.themeMode;
-  }
-
-  StudyData _snapshot() {
-    return StudyData(
-      subjects: _subjects,
-      lessons: _lessons,
-      notes: _notes,
-      resources: _resources,
-      homework: _homework,
-      exams: _exams,
-      grades: _grades,
-      themeMode: themeMode,
-    );
   }
 
   /// Թարմացնում է ցանկը հիշողության մեջ և գրում նույն տարրը բազա։

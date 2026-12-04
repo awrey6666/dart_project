@@ -3,43 +3,70 @@ import 'package:sqlite3/sqlite3.dart' show Row;
 
 import '../../models/study_data.dart';
 import 'app_database.dart';
+import 'storage_exception.dart';
 
 /// Ուսումնական պլանի աղյուսակների հասանելիություն (SQL)։
+///
+/// Պլանը պատկանում է մեկ հաշվի ([ownerId])։ Առարկան ունի `owner_id`, իսկ դասերը,
+/// աշխատանքները, գնահատականները և այլն պատկանում են առարկային, ուստի բոլոր
+/// հարցումները սահմանափակվում են այդ սեփականատիրոջ առարկաներով։ Ուրիշի տողը
+/// կարդալ, փոխել կամ ջնջել հնարավոր չէ։
 ///
 /// Յուրաքանչյուր փոփոխություն գրվում է առանձին տողով՝ `upsert*` / `delete*`,
 /// իսկ [replaceAll]-ը օգտագործվում է միայն սկզբնական լցման և տեղափոխման համար։
 class StudyDao {
-  const StudyDao(this._db);
+  const StudyDao(this._db, [this.ownerId]);
 
   static const _savedKey = 'study.saved';
   static const _themeKey = 'study.themeMode';
+  static const _notOwned = 'Այս տվյալը ձեր պլանում չէ։';
 
   final AppDatabase _db;
 
-  /// `true`, եթե պլանի տվյալները գոնե մեկ անգամ պահվել են։
+  /// Պլանի տերը (`accounts.id`)։ `null`՝ դեռ ոչ մեկին չպատկանող (հին) տողեր։
+  final String? ownerId;
+
+  /// `true`, եթե պլանի տվյալները գոնե մեկ անգամ պահվել են այս սարքում։
   bool get hasData => _db.getFlag(_savedKey);
+
+  ThemeMode get themeMode {
+    final themeName = _db.getMeta(_themeKey);
+    return ThemeMode.values.firstWhere(
+      (mode) => mode.name == themeName,
+      orElse: () => ThemeMode.system,
+    );
+  }
 
   // ----------------------------- Ընթերցում -----------------------------
 
   StudyData readAll() {
-    final themeName = _db.getMeta(_themeKey);
     return StudyData(
-      subjects: _rows('study_subjects', 'position, rowid', _subject),
-      lessons: _rows('study_lessons', 'rowid', _lesson),
-      notes: _rows('study_notes', 'rowid', _note),
-      resources: _rows('study_resources', 'rowid', _resource),
-      homework: _rows('study_homework', 'rowid', _homework),
-      exams: _rows('study_exams', 'rowid', _exam),
-      grades: _rows('study_grades', 'rowid', _grade),
-      themeMode: ThemeMode.values.firstWhere(
-        (mode) => mode.name == themeName,
-        orElse: () => ThemeMode.system,
-      ),
+      subjects: [
+        for (final row in _db.select(
+          'SELECT * FROM study_subjects WHERE owner_id IS ? ORDER BY position, rowid',
+          [ownerId],
+        ))
+          _subject(row),
+      ],
+      lessons: _rows('study_lessons', _lesson),
+      notes: _rows('study_notes', _note),
+      resources: _rows('study_resources', _resource),
+      homework: _rows('study_homework', _homework),
+      exams: _rows('study_exams', _exam),
+      grades: _rows('study_grades', _grade),
+      themeMode: themeMode,
     );
   }
 
-  List<T> _rows<T>(String table, String order, T Function(Row row) map) =>
-      [for (final row in _db.select('SELECT * FROM $table ORDER BY $order')) map(row)];
+  /// Մեկ հարցում աղյուսակի համար (առանց N+1)՝ միայն տիրոջ առարկաների տողերը։
+  List<T> _rows<T>(String table, T Function(Row row) map) => [
+    for (final row in _db.select(
+      'SELECT t.* FROM $table t JOIN study_subjects s ON s.id = t.subject_id '
+      'WHERE s.owner_id IS ? ORDER BY t.rowid',
+      [ownerId],
+    ))
+      map(row),
+  ];
 
   static DateTime _date(Object? value) => DateTime.parse(value as String);
 
@@ -112,8 +139,8 @@ class StudyDao {
   // ----------------------------- Գրառում -----------------------------
 
   static const _insertSubject =
-      'INSERT INTO study_subjects(id, name, teacher, room, color, credits, position) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?) '
+      'INSERT INTO study_subjects(id, name, teacher, room, color, credits, position, owner_id) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?) '
       'ON CONFLICT(id) DO UPDATE SET name = excluded.name, teacher = excluded.teacher, '
       'room = excluded.room, color = excluded.color, credits = excluded.credits';
   static const _insertLesson =
@@ -149,7 +176,7 @@ class StudyDao {
       'weight = excluded.weight, date = excluded.date';
 
   List<Object?> _subjectArgs(Subject s, int position) =>
-      [s.id, s.name, s.teacher, s.room, s.colorValue, s.credits, position];
+      [s.id, s.name, s.teacher, s.room, s.colorValue, s.credits, position, ownerId];
   List<Object?> _lessonArgs(Lesson l) =>
       [l.id, l.subjectId, l.title, l.date.toIso8601String(), l.summary];
   List<Object?> _noteArgs(StudyNote n) => [n.id, n.subjectId, n.title, n.body];
@@ -165,98 +192,132 @@ class StudyDao {
 
   void _markSaved() => _db.setFlag(_savedKey, true);
 
+  /// Առարկան կա և պատկանում է ուրիշին։
+  bool _foreignSubject(String subjectId) => _db.select(
+    'SELECT 1 FROM study_subjects WHERE id = ? AND owner_id IS NOT ?',
+    [subjectId, ownerId],
+  ).isNotEmpty;
+
+  /// Ենթատողը (դաս, աշխատանք...) կա և պատկանում է ուրիշի առարկային։
+  bool _foreignRow(String table, String id) => _db.select(
+    'SELECT 1 FROM $table t JOIN study_subjects s ON s.id = t.subject_id '
+    'WHERE t.id = ? AND s.owner_id IS NOT ?',
+    [id, ownerId],
+  ).isNotEmpty;
+
   void saveThemeMode(ThemeMode mode) => _db.transaction(() {
     _db.setMeta(_themeKey, mode.name);
     _markSaved();
   });
 
   void upsertSubject(Subject subject) => _db.transaction(() {
-    final position = _db
-        .select('SELECT COALESCE(MAX(position) + 1, 0) AS p FROM study_subjects')
-        .first['p'] as int;
+    if (_foreignSubject(subject.id)) throw const StorageException(_notOwned);
+    final position = _db.select(
+      'SELECT COALESCE(MAX(position) + 1, 0) AS p FROM study_subjects WHERE owner_id IS ?',
+      [ownerId],
+    ).first['p'] as int;
     _db.execute(_insertSubject, _subjectArgs(subject, position));
     _markSaved();
   });
 
   /// Առարկայի հետ ջնջվում են նաև նրա դասերը, նշումները, աշխատանքները և այլն (FK cascade)։
   void deleteSubject(String id) => _db.transaction(() {
-    _db.execute('DELETE FROM study_subjects WHERE id = ?', [id]);
+    _db.execute('DELETE FROM study_subjects WHERE id = ? AND owner_id IS ?', [id, ownerId]);
     _markSaved();
   });
 
-  void upsertLesson(Lesson lesson) => _write(_insertLesson, _lessonArgs(lesson));
+  void upsertLesson(Lesson lesson) =>
+      _write('study_lessons', lesson.id, lesson.subjectId, _insertLesson, _lessonArgs(lesson));
   void deleteLesson(String id) => _delete('study_lessons', id);
 
-  void upsertNote(StudyNote note) => _write(_insertNote, _noteArgs(note));
+  void upsertNote(StudyNote note) =>
+      _write('study_notes', note.id, note.subjectId, _insertNote, _noteArgs(note));
   void deleteNote(String id) => _delete('study_notes', id);
 
-  void upsertResource(StudyResource resource) =>
-      _write(_insertResource, _resourceArgs(resource));
+  void upsertResource(StudyResource resource) => _write(
+    'study_resources', resource.id, resource.subjectId, _insertResource, _resourceArgs(resource),
+  );
   void deleteResource(String id) => _delete('study_resources', id);
 
-  void upsertHomework(HomeworkItem item) => _write(_insertHomework, _homeworkArgs(item));
+  void upsertHomework(HomeworkItem item) =>
+      _write('study_homework', item.id, item.subjectId, _insertHomework, _homeworkArgs(item));
   void deleteHomework(String id) => _delete('study_homework', id);
 
-  void upsertExam(ExamItem item) => _write(_insertExam, _examArgs(item));
+  void upsertExam(ExamItem item) =>
+      _write('study_exams', item.id, item.subjectId, _insertExam, _examArgs(item));
   void deleteExam(String id) => _delete('study_exams', id);
 
-  void upsertGrade(GradeItem item) => _write(_insertGrade, _gradeArgs(item));
+  void upsertGrade(GradeItem item) =>
+      _write('study_grades', item.id, item.subjectId, _insertGrade, _gradeArgs(item));
   void deleteGrade(String id) => _delete('study_grades', id);
 
-  void _write(String sql, List<Object?> args) => _db.transaction(() {
-    _db.execute(sql, args);
-    _markSaved();
-  });
+  void _write(String table, String id, String subjectId, String sql, List<Object?> args) =>
+      _db.transaction(() {
+        if (_foreignSubject(subjectId) || _foreignRow(table, id)) {
+          throw const StorageException(_notOwned);
+        }
+        _db.execute(sql, args);
+        _markSaved();
+      });
 
   void _delete(String table, String id) => _db.transaction(() {
-    _db.execute('DELETE FROM $table WHERE id = ?', [id]);
+    _db.execute(
+      'DELETE FROM $table WHERE id = ? AND subject_id IN '
+      '(SELECT id FROM study_subjects WHERE owner_id IS ?)',
+      [id, ownerId],
+    );
     _markSaved();
   });
 
-  /// Փոխարինում է ամբողջ պլանը մեկ տրանզակցիայով (սկզբնական լցում, տեղափոխում)։
+  /// Փոխարինում է տիրոջ ամբողջ պլանը մեկ տրանզակցիայով (սկզբնական լցում, տեղափոխում)։
+  /// Ուրիշների պլանները չեն փոխվում։
   void replaceAll(StudyData data) => _db.transaction(() {
     // Առարկաների ջնջումը կասկադով մաքրում է մնացած աղյուսակները։
-    _db.execute('DELETE FROM study_subjects');
+    _db.execute('DELETE FROM study_subjects WHERE owner_id IS ?', [ownerId]);
+    final known = <String>{};
+    for (final s in data.subjects) {
+      if (!_foreignSubject(s.id)) known.add(s.id);
+    }
 
     var position = 0;
     _db.prepared(_insertSubject, (st) {
       for (final s in data.subjects) {
-        st.execute(_subjectArgs(s, position++));
+        if (known.contains(s.id)) st.execute(_subjectArgs(s, position++));
       }
     });
-    final known = {for (final s in data.subjects) s.id};
-    // Առանց առարկայի տողերը բազայում տեղ չունեն (FK)։
-    _db.prepared(_insertLesson, (st) {
-      for (final l in data.lessons) {
-        if (known.contains(l.subjectId)) st.execute(_lessonArgs(l));
-      }
-    });
-    _db.prepared(_insertNote, (st) {
-      for (final n in data.notes) {
-        if (known.contains(n.subjectId)) st.execute(_noteArgs(n));
-      }
-    });
-    _db.prepared(_insertResource, (st) {
-      for (final r in data.resources) {
-        if (known.contains(r.subjectId)) st.execute(_resourceArgs(r));
-      }
-    });
-    _db.prepared(_insertHomework, (st) {
-      for (final h in data.homework) {
-        if (known.contains(h.subjectId)) st.execute(_homeworkArgs(h));
-      }
-    });
-    _db.prepared(_insertExam, (st) {
-      for (final e in data.exams) {
-        if (known.contains(e.subjectId)) st.execute(_examArgs(e));
-      }
-    });
-    _db.prepared(_insertGrade, (st) {
-      for (final g in data.grades) {
-        if (known.contains(g.subjectId)) st.execute(_gradeArgs(g));
-      }
-    });
+    // Առանց (իր) առարկայի տողերը բազայում տեղ չունեն (FK), իսկ ուրիշի տողի
+    // id-ով տողը չի գրվում նրա վրայից։
+    void insert<T>(String table, String sql, List<T> items, List<Object?> Function(T) args) {
+      _db.prepared(sql, (st) {
+        for (final item in items) {
+          final values = args(item);
+          final id = values[0] as String;
+          final subjectId = values[1] as String;
+          if (known.contains(subjectId) && !_foreignRow(table, id)) st.execute(values);
+        }
+      });
+    }
+
+    insert('study_lessons', _insertLesson, data.lessons, _lessonArgs);
+    insert('study_notes', _insertNote, data.notes, _noteArgs);
+    insert('study_resources', _insertResource, data.resources, _resourceArgs);
+    insert('study_homework', _insertHomework, data.homework, _homeworkArgs);
+    insert('study_exams', _insertExam, data.exams, _examArgs);
+    insert('study_grades', _insertGrade, data.grades, _gradeArgs);
     _db.setMeta(_themeKey, data.themeMode.name);
     _markSaved();
   });
+
+  static const _pendingClaimKey = 'study.pendingClaim';
+
+  /// Հին JSON-ից ներմուծված պլանը, որը ներմուծման պահին տեր չուներ, սպասում է
+  /// առաջին ստեղծվող հաշվին ([claimPending])։
+  static void markPendingClaim(AppDatabase db) => db.setFlag(_pendingClaimKey, true);
+
+  /// Եթե կա սպասող հին պլան, տալիս է այն [owner]-ին (մեկ անգամ)։
+  static void claimPending(AppDatabase db, String owner) {
+    if (!db.getFlag(_pendingClaimKey)) return;
+    db.execute('UPDATE study_subjects SET owner_id = ? WHERE owner_id IS NULL', [owner]);
+    db.setMeta(_pendingClaimKey, null);
+  }
 }

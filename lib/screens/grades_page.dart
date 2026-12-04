@@ -135,6 +135,7 @@ class GradesPage extends StatelessWidget {
           right: 16,
           bottom: 16,
           child: FloatingActionButton.extended(
+            heroTag: 'fab-grades',
             onPressed: () => _edit(context),
             icon: const Icon(Icons.add),
             label: const Text('Գնահատական'),

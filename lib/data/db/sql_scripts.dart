@@ -19,6 +19,7 @@ class AssetSqlScripts extends SqlScripts {
   @override
   List<String> get migrationPaths => const [
     'assets/sql/001_schema.sql',
+    'assets/sql/002_students.sql',
   ];
 
   /// Սքրիպտը կարդացվում է մեկ անգամ՝ բազան բացելիս, ուստի քեշը անհրաժեշտ չէ

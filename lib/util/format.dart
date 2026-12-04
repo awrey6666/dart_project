@@ -42,10 +42,16 @@ String formatDayTime(DateTime date) {
   return '${formatDay(date)}, $hour:$minute';
 }
 
+/// Ցուցադրվում է `null` (դեռ չհաշված) ցուցանիշի փոխարեն. տարբերվում է իրական 0-ից։
+const notAvailable = 'Տվյալ չկա';
+
 String formatPercent(double? value) {
-  if (value == null) return '—';
+  if (value == null || value.isNaN || value.isInfinite) return notAvailable;
   return '${value.toStringAsFixed(1)}%';
 }
+
+String formatDate(DateTime date) =>
+    '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year}';
 
 /// Ամբողջ թվերը՝ առանց ստորակետի («3»), մնացածը՝ ինչպես կա («2.25»)։
 String formatNumber(double value) {

@@ -5,6 +5,7 @@ import 'package:dart_project/data/db/account_dao.dart';
 import 'package:dart_project/data/db/app_database.dart';
 import 'package:dart_project/data/db/legacy_json_import.dart';
 import 'package:dart_project/data/db/profile_dao.dart';
+import 'package:dart_project/data/db/sql_scripts.dart';
 import 'package:dart_project/data/db/storage_exception.dart';
 import 'package:dart_project/data/db/study_dao.dart';
 import 'package:dart_project/data/study_repository.dart';
@@ -33,7 +34,7 @@ void main() {
   test('schema is created from the sql file with safety pragmas', () async {
     final db = await open();
     expect(File('${dir.path}$sep${AppDatabase.fileName}').existsSync(), isTrue);
-    expect(db.select('PRAGMA user_version').first.columnAt(0), 1);
+    expect(db.select('PRAGMA user_version').first.columnAt(0), 2);
     expect(db.select('PRAGMA foreign_keys').first.columnAt(0), 1);
     expect(db.select('PRAGMA journal_mode').first.columnAt(0), 'wal');
 
@@ -253,9 +254,10 @@ void main() {
         .writeAsStringSync(jsonEncode(LearnProfile(userId: 'u1', xp: 77).toJson()));
     File('${dir.path}${sep}learn.profile.broken.json').writeAsStringSync('{not json');
 
-    final study = await StudyRepository(directory: dir).load();
-    expect(study, isNotNull);
-    expect(study!.subjects.length, sample.subjects.length);
+    // Հին ընդհանուր պլանը տրվում է հիշված հաշվին (u1)։
+    final study = await StudyRepository(directory: dir).loadFor('u1');
+    expect(study.subjects.length, sample.subjects.length);
+    expect(study.grades.length, sample.grades.length);
 
     final learn = LearnRepository(directory: dir);
     final accounts = await learn.loadAccounts();
@@ -276,7 +278,7 @@ void main() {
     file.writeAsStringSync('this is definitely not a sqlite database' * 100);
 
     final db = await open();
-    expect(db.select('PRAGMA user_version').first.columnAt(0), 1);
+    expect(db.select('PRAGMA user_version').first.columnAt(0), 2);
     final quarantined = dir
         .listSync()
         .whereType<File>()
@@ -308,10 +310,106 @@ void main() {
     db.close();
   });
 
+  test('migration 2 keeps existing data and gives the shared planner to the last user', () async {
+    // Բազա՝ ստեղծված նախորդ տարբերակով (միայն 001 սխեման)։
+    final v1 = await AppDatabase.open(directory: dir, scripts: const _FileScripts(1));
+    v1
+      ..execute("INSERT INTO accounts(id, name, salt, hash) VALUES ('u1', 'Ani', 's', 'h')")
+      ..execute("INSERT INTO accounts(id, name, salt, hash) VALUES ('u2', 'Bob', 's', 'h')")
+      ..execute("INSERT INTO meta(key, value) VALUES ('learn.currentUserId', 'u2')")
+      ..execute(
+        "INSERT INTO study_subjects(id, name, color, credits) VALUES ('s1', 'Math', 1, 3)",
+      )
+      ..execute(
+        'INSERT INTO study_grades(id, subject_id, title, score, max_score, weight, date) '
+        "VALUES ('g1', 's1', 'Test', 45, 50, 1, '2026-01-01T00:00:00.000')",
+      );
+    v1.close();
+
+    final db = await open();
+    expect(db.select('PRAGMA user_version').first.columnAt(0), 2);
+    final subject = db.select('SELECT * FROM study_subjects').single;
+    expect(subject['owner_id'], 'u2');
+    expect(db.select("SELECT score FROM study_grades WHERE id = 'g1'").single['score'], 45);
+    final accounts = AccountDao(db).readAll();
+    expect(accounts.map((a) => a.avatar), [null, null]);
+    expect(accounts.map((a) => a.blocked), [false, false]);
+    expect(dir.listSync().any((f) => f.path.endsWith('.bak-v1')), isTrue);
+
+    // Միջինը (GPA) պահպանվել է հենց այդ սովորողի պլանում։
+    expect(StudyDao(db, 'u2').readAll().grades.single.percent, 90);
+    expect(StudyDao(db, 'u1').readAll().grades, isEmpty);
+    db.close();
+  });
+
+  test('each student only reads and changes the own planner', () async {
+    final db = await open();
+    AccountDao(db)
+      ..upsert(const LearnAccount(id: 'a', name: 'A', salt: 's', hash: 'h'))
+      ..upsert(const LearnAccount(id: 'b', name: 'B', salt: 's', hash: 'h'));
+    final a = StudyDao(db, 'a');
+    final b = StudyDao(db, 'b');
+    const subject = Subject(
+      id: 'sa', name: 'A math', teacher: '', room: '', colorValue: 1, credits: 1,
+    );
+    a.upsertSubject(subject);
+    final homework = HomeworkItem(
+      id: 'ha', subjectId: 'sa', title: 'A homework', notes: '',
+      due: DateTime(2026, 1, 2), priority: TaskPriority.high, status: TaskStatus.todo,
+    );
+    a.upsertHomework(homework);
+
+    expect(a.readAll().homework.single.title, 'A homework');
+    expect(b.readAll().subjects, isEmpty);
+    expect(b.readAll().homework, isEmpty);
+
+    // Ուրիշի առարկան կամ աշխատանքը փոխել / ջնջել հնարավոր չէ։
+    expect(() => b.upsertSubject(subject.copyWith(name: 'Hacked')), throwsA(isA<StorageException>()));
+    expect(
+      () => b.upsertHomework(homework.copyWith(status: TaskStatus.done)),
+      throwsA(isA<StorageException>()),
+    );
+    b.deleteHomework('ha');
+    b.deleteSubject('sa');
+    expect(a.readAll().subjects.single.name, 'A math');
+    expect(a.readAll().homework.single.status, TaskStatus.todo);
+
+    // Հաշվի ջնջումը տանում է միայն նրա պլանը։
+    AccountDao(db).delete('a');
+    expect(count(db, 'study_subjects'), 0);
+    expect(count(db, 'study_homework'), 0);
+    db.close();
+  });
+
+  test('a repository without a signed-in owner refuses to write', () async {
+    final repo = StudyRepository(directory: dir);
+    await expectLater(
+      repo.upsertSubject(const Subject(
+        id: 'x', name: 'X', teacher: '', room: '', colorValue: 1, credits: 1,
+      )),
+      throwsA(isA<StorageException>()),
+    );
+    (await open()).close();
+  });
+
   test('using a closed database raises a readable error', () async {
     final db = await open();
     db.close();
     expect(db.isOpen, isFalse);
     expect(() => db.select('SELECT 1'), throwsA(isA<StorageException>()));
   });
+}
+
+/// Միգրացիաների առաջին [count] ֆայլերը (նախորդ տարբերակի բազա ստեղծելու համար)։
+class _FileScripts extends SqlScripts {
+  const _FileScripts(this.count);
+
+  final int count;
+
+  @override
+  List<String> get migrationPaths =>
+      const AssetSqlScripts().migrationPaths.take(count).toList();
+
+  @override
+  Future<String> load(String path) => File(path).readAsString();
 }

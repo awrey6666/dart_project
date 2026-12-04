@@ -152,6 +152,7 @@ class _HomeworkPageState extends State<HomeworkPage> {
           right: 16,
           bottom: 16,
           child: FloatingActionButton.extended(
+            heroTag: 'fab-homework',
             onPressed: () => _edit(),
             icon: const Icon(Icons.add),
             label: const Text('Աշխատանք'),

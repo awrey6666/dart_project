@@ -303,6 +303,9 @@ class LearnAccount {
     required this.salt,
     required this.hash,
     this.isAdmin = false,
+    this.avatar,
+    this.blocked = false,
+    this.createdAt,
   });
 
   final String id;
@@ -313,12 +316,30 @@ class LearnAccount {
   /// Ադմինը կարող է խմբագրել ուսումնական նյութերը և կառավարել ադմիններին։
   final bool isAdmin;
 
-  LearnAccount copyWith({bool? isAdmin}) => LearnAccount(
+  /// Պրոֆիլի նկարի ֆայլի անունը (`avatars` պանակում), `null`՝ լռելյայն նկար։
+  final String? avatar;
+
+  /// Ադմինի կողմից արգելափակված հաշիվը չի կարող մուտք գործել։
+  final bool blocked;
+
+  /// Բազայում հաշվի ստեղծման պահը (`null`՝ դեռ պահված չէ)։
+  final DateTime? createdAt;
+
+  LearnAccount copyWith({
+    bool? isAdmin,
+    String? salt,
+    String? hash,
+    String? Function()? avatar,
+    bool? blocked,
+  }) => LearnAccount(
     id: id,
     name: name,
-    salt: salt,
-    hash: hash,
+    salt: salt ?? this.salt,
+    hash: hash ?? this.hash,
     isAdmin: isAdmin ?? this.isAdmin,
+    avatar: avatar == null ? this.avatar : avatar(),
+    blocked: blocked ?? this.blocked,
+    createdAt: createdAt,
   );
 
   Map<String, dynamic> toJson() => {

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../theme/study_theme.dart';
+import '../util/format.dart';
 import '../widgets/study_widgets.dart';
+import '../widgets/user_avatar.dart';
 import 'adaptive_engine.dart';
 import 'learn_catalog.dart';
 import 'learn_models.dart';
@@ -36,41 +39,77 @@ class ProfilePage extends StatelessWidget {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
-              Card(
-                child: ListTile(
-                  leading: CircleAvatar(
-                    radius: 24,
-                    child: Text(user.name.characters.first.toUpperCase()),
-                  ),
-                  title: Text(user.name, style: Theme.of(context).textTheme.titleLarge),
-                  subtitle: Text('Մակարդակ ${profile.level} · ${profile.rank.label}'),
+              Container(
+                decoration: BoxDecoration(
+                  gradient: studyHeroGradient(scheme),
+                  borderRadius: BorderRadius.circular(24),
+                ),
+                padding: const EdgeInsets.all(22),
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 24,
+                  runSpacing: 12,
+                  children: [
+                    AvatarEditor(
+                      userId: user.id,
+                      name: user.name,
+                      avatar: user.avatar,
+                      radius: 40,
+                      foreground: Colors.white,
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          user.name,
+                          style: Theme.of(context).textTheme.headlineMedium
+                              ?.copyWith(color: Colors.white),
+                        ),
+                        const SizedBox(height: 10),
+                        HeroChip(
+                          icon: Icons.military_tech_outlined,
+                          label: 'Մակարդակ ${profile.level} · ${profile.rank.label}',
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               LayoutBuilder(
                 builder: (context, constraints) {
                   final tiles = [
-                    StatTile(label: 'Փորձի միավոր', value: '${profile.xp} XP', icon: Icons.bolt_outlined),
+                    StatTile(
+                      label: 'Փորձի միավոր',
+                      value: '${profile.xp} XP',
+                      icon: Icons.bolt_outlined,
+                      accent: StudyTheme.violet(scheme),
+                    ),
                     StatTile(
                       label: 'Ճշտություն',
-                      value: accuracy == null ? '—' : '${accuracy.toStringAsFixed(0)}%',
+                      value: accuracy == null ? notAvailable : '${accuracy.toStringAsFixed(0)}%',
                       icon: Icons.track_changes_outlined,
+                      accent: StudyTheme.success(scheme),
                     ),
                     StatTile(
                       label: 'Օրեր անընդմեջ',
                       value: '${profile.streak}',
                       icon: Icons.local_fire_department_outlined,
+                      accent: StudyTheme.warm(scheme),
                     ),
                   ];
                   if (constraints.maxWidth < 600) {
                     return Column(
-                      children: [for (final t in tiles) ...[t, const SizedBox(height: 8)]],
+                      children: [
+                        for (final t in tiles) ...[t, const SizedBox(height: 10)],
+                      ],
                     );
                   }
                   return Row(
                     children: [
                       for (var i = 0; i < tiles.length; i++) ...[
-                        if (i > 0) const SizedBox(width: 8),
+                        if (i > 0) const SizedBox(width: 12),
                         Expanded(child: tiles[i]),
                       ],
                     ],
@@ -116,7 +155,10 @@ class ProfilePage extends StatelessWidget {
                                     child: Text(
                                       '${((profile.peekStats(topic.id)?.mastery ?? 0) * 100).round()}% · ${(profile.peekStats(topic.id)?.stage ?? Stage.beginner).label}',
                                       textAlign: TextAlign.end,
-                                      style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+                                      style: TextStyle(
+                                        color: scheme.onSurfaceVariant,
+                                        fontSize: 12,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -136,18 +178,25 @@ class ProfilePage extends StatelessWidget {
                 Builder(
                   builder: (context) {
                     final earned = profile.achievements.contains(item.id);
-                    return Card(
-                      child: ListTile(
-                        leading: Icon(
-                          earned ? item.icon : Icons.lock_outline,
-                          color: earned ? scheme.primary : scheme.outline,
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Card(
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                          leading: IconBadge(
+                            icon: earned ? item.icon : Icons.lock_outline,
+                            color: earned ? StudyTheme.warm(scheme) : scheme.outline,
+                            size: 40,
+                          ),
+                          title: Text(
+                            item.title,
+                            style: TextStyle(color: earned ? null : scheme.outline),
+                          ),
+                          subtitle: Text(item.description),
+                          trailing: earned
+                              ? Icon(Icons.check_circle, color: StudyTheme.success(scheme))
+                              : null,
                         ),
-                        title: Text(
-                          item.title,
-                          style: TextStyle(color: earned ? null : scheme.outline),
-                        ),
-                        subtitle: Text(item.description),
-                        trailing: earned ? const Icon(Icons.check_circle, color: Color(0xFF2E7D32)) : null,
                       ),
                     );
                   },

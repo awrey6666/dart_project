@@ -89,7 +89,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage> {
             const SizedBox(height: 8),
             StatTile(
               label: 'Արված աշխատանք',
-              value: tasks.isEmpty ? '—' : '$done/${tasks.length}',
+              value: tasks.isEmpty ? notAvailable : '$done/${tasks.length}',
               icon: Icons.assignment_turned_in_outlined,
             ),
             const SizedBox(height: 8),

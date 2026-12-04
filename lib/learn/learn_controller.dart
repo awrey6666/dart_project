@@ -1,16 +1,20 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import '../data/avatar_store.dart';
 import '../data/db/storage_exception.dart';
+import '../util/avatar_image.dart';
 import 'adaptive_engine.dart';
 import 'content_store.dart';
 import 'learn_catalog.dart';
 import 'learn_models.dart';
 import 'learn_repository.dart';
 import 'question_source.dart';
+import 'student_details.dart';
 
 class SessionReward {
   const SessionReward({
@@ -33,13 +37,20 @@ class SessionReward {
 }
 
 class LearnController extends ChangeNotifier {
-  LearnController(this._repository, {QuestionProvider? provider, Random? random})
-    : provider = provider ?? QuestionProvider(),
-      _random = random ?? Random();
+  LearnController(
+    this._repository, {
+    QuestionProvider? provider,
+    Random? random,
+    AvatarOptimizer? avatarOptimizer,
+  }) : provider = provider ?? QuestionProvider(),
+       _random = random ?? Random(),
+       _optimizeAvatar = avatarOptimizer ?? optimizeAvatar;
 
   final LearnRepository _repository;
   final QuestionProvider provider;
   final Random _random;
+  final AvatarOptimizer _optimizeAvatar;
+  AvatarStore? _avatars;
 
   /// Ադմինի վահանակի մուտքի ֆիքսված տվյալները։ Վահանակ մտնել կարելի է ՄԻԱՅՆ
   /// այս անունով և գաղտնաբառով։ Փոխելու համար խմբագրեք այս երկու տողը։
@@ -81,12 +92,13 @@ class LearnController extends ChangeNotifier {
     final loaded = await _repository.loadAccounts();
     _accounts = loaded.accounts;
     adminOnlyLogin = loaded.adminOnly;
+    _avatars = await _repository.avatarStore();
     // Ադմինի աշխատաշրջանը երբեք չի հիշվում՝ վահանակ մտնելու համար ամեն անգամ
     // պետք է մուտքագրել ադմինի տվյալները։
     final id = loaded.currentId;
     if (id != null) {
       for (final account in _accounts) {
-        if (account.id == id && !adminOnlyLogin) {
+        if (account.id == id && !adminOnlyLogin && !account.blocked) {
           user = account;
           profile = await _repository.loadProfile(id);
           break;
@@ -187,6 +199,9 @@ class LearnController extends ChangeNotifier {
     if (adminOnlyLogin) {
       return 'Մուտքը թույլատրված է միայն ադմիններին։';
     }
+    if (found.blocked) {
+      return 'Ձեր հաշիվը արգելափակված է։ Դիմեք ադմինին։';
+    }
     _adminSession = false;
     user = found;
     profile = await _repository.loadProfile(found.id);
@@ -250,7 +265,20 @@ class LearnController extends ChangeNotifier {
 
   bool get isAdmin => _adminSession && user?.id == _adminId;
 
-  List<LearnAccount> get accounts => List.unmodifiable(_accounts);
+  /// Սովորողների հաշիվները՝ միայն ադմինի համար (մյուսների համար դատարկ է)։
+  List<LearnAccount> get accounts => isAdmin ? List.unmodifiable(_accounts) : const [];
+
+  LearnAccount? _accountById(String id) {
+    for (final a in _accounts) {
+      if (a.id == id) return a;
+    }
+    return null;
+  }
+
+  void _replaceAccount(LearnAccount account) {
+    _accounts = [for (final a in _accounts) a.id == account.id ? account : a];
+    if (user?.id == account.id) user = account;
+  }
 
   /// Կատարում է բազայի գրառումը և թարմացնում էկրանը. սխալի դեպքում
   /// վերադարձնում է հաղորդագրությունը։
@@ -362,11 +390,108 @@ class LearnController extends ChangeNotifier {
     return _persist(() => _repository.deleteQuestion(questionId));
   }
 
+  /// `true`՝ քանի դեռ «միայն ադմին» կարգավորումը գրվում է բազա։
+  bool get savingAdminOnly => _savingAdminOnly;
+  var _savingAdminOnly = false;
+
   /// Միացնում/անջատում է «միայն ադմինները կարող են մուտք գործել» ռեժիմը։
+  ///
+  /// Արժեքը փոխվում է միայն բազայում հաջող գրառումից հետո, ուստի անջատիչը
+  /// միշտ ցույց է տալիս բազայի իրական վիճակը։ Գրառման ընթացքում նոր սեղմումները
+  /// անտեսվում են։
   Future<String?> setAdminOnlyLogin(bool value) async {
     if (!isAdmin) return _notAdmin;
-    adminOnlyLogin = value;
-    return _persist(() => _repository.setAdminOnly(value));
+    if (_savingAdminOnly) return null;
+    if (value == adminOnlyLogin) return null;
+    _savingAdminOnly = true;
+    notifyListeners();
+    try {
+      await _repository.setAdminOnly(value);
+      adminOnlyLogin = value;
+      return null;
+    } catch (e) {
+      return _errorText(e);
+    } finally {
+      _savingAdminOnly = false;
+      notifyListeners();
+    }
+  }
+
+  /// Սովորողի ամբողջական տվյալները ադմինի համար։
+  Future<StudentDetails> loadStudentDetails(String id) async {
+    if (!isAdmin) throw const StorageException(_notAdmin);
+    return _repository.loadStudent(id);
+  }
+
+  /// Ադմինը սահմանում է սովորողի նոր գաղտնաբառ։ Պահվում է միայն նոր աղը և
+  /// հեշը. հին գաղտնաբառը երբեք չի ցուցադրվում և չի վերականգնվում։
+  Future<String?> resetPassword(String id, String password, String confirmation) async {
+    if (!isAdmin) return _notAdmin;
+    final account = _accountById(id);
+    if (account == null) return 'Հաշիվը չի գտնվել։';
+    if (password.length < 4) return 'Գաղտնաբառը պետք է ունենա առնվազն 4 նիշ։';
+    if (password != confirmation) return 'Գաղտնաբառերը չեն համընկնում։';
+    final salt = _newSalt();
+    final hash = hashPassword(salt, password);
+    final error = await _persist(() => _repository.updatePassword(id, salt, hash));
+    if (error != null) return error;
+    _replaceAccount(account.copyWith(salt: salt, hash: hash));
+    notifyListeners();
+    return null;
+  }
+
+  /// Արգելափակում / ապաարգելափակում է մեկ սովորողի հաշիվը։
+  Future<String?> setAccountBlocked(String id, bool blocked) async {
+    if (!isAdmin) return _notAdmin;
+    final account = _accountById(id);
+    if (account == null) return 'Հաշիվը չի գտնվել։';
+    final error = await _persist(() => _repository.setBlocked(id, blocked));
+    if (error != null) return error;
+    _replaceAccount(account.copyWith(blocked: blocked));
+    notifyListeners();
+    return null;
+  }
+
+  // ----------------------------- Պրոֆիլի նկար -----------------------------
+
+  /// Նկարը փոխել կարող է ադմինը (ցանկացած սովորողի) կամ սովորողն ինքը (իրը)։
+  bool canEditAvatar(String userId) =>
+      isAdmin || (!_adminSession && user?.id == userId && _accountById(userId) != null);
+
+  /// Պրոֆիլի նկարի ֆայլը (`null`՝ լռելյայն նկար)։
+  File? avatarFile(String? avatar) => _avatars?.fileFor(avatar);
+
+  /// Ստուգում, օպտիմալացնում և պահում է նոր նկարը (հինը փոխարինվում է)։
+  Future<String?> setAvatar(String userId, Uint8List bytes, String fileName) async {
+    if (!canEditAvatar(userId)) return 'Դուք չեք կարող փոխել այս նկարը։';
+    final account = _accountById(userId);
+    if (account == null) return 'Հաշիվը չի գտնվել։';
+    final check = AvatarStore.validate(bytes, fileName);
+    if (check.error != null) return check.error;
+    final image = await _optimizeAvatar(bytes, check.format!);
+    if (image == null) return 'Ֆայլը վնասված է կամ նկար չէ։';
+    try {
+      final name = await _repository.replaceAvatar(userId, image.bytes, image.format);
+      _avatars ??= await _repository.avatarStore();
+      _replaceAccount(account.copyWith(avatar: () => name));
+      return null;
+    } catch (e) {
+      return _errorText(e);
+    } finally {
+      notifyListeners();
+    }
+  }
+
+  Future<String?> removeAvatar(String userId) async {
+    if (!canEditAvatar(userId)) return 'Դուք չեք կարող փոխել այս նկարը։';
+    final account = _accountById(userId);
+    if (account == null) return 'Հաշիվը չի գտնվել։';
+    if (account.avatar == null) return null;
+    final error = await _persist(() => _repository.removeAvatar(userId));
+    if (error != null) return error;
+    _replaceAccount(account.copyWith(avatar: () => null));
+    notifyListeners();
+    return null;
   }
 
   /// Ադմինը ստեղծում է հաշիվ՝ առանց ինքը դուրս գալու։

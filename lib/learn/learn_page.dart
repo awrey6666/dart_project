@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../theme/study_theme.dart';
 import '../widgets/study_widgets.dart';
 import 'adaptive_engine.dart';
 import 'learn_catalog.dart';
@@ -28,10 +29,7 @@ class LearnPage extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           children: [
             _LevelCard(profile: profile),
-            if (resume != null) ...[
-              const SizedBox(height: 12),
-              _ResumeCard(topic: resume),
-            ],
+            if (resume != null) ...[const SizedBox(height: 12), _ResumeCard(topic: resume)],
             const SizedBox(height: 20),
             SectionHeader(
               title: 'Իմ առարկաները',
@@ -84,7 +82,9 @@ void openLesson(
   required Future<LessonSession> Function() start,
 }) {
   Navigator.of(context).push(
-    MaterialPageRoute<void>(builder: (_) => LessonPage(start: start, title: title)),
+    MaterialPageRoute<void>(
+      builder: (_) => LessonPage(start: start, title: title),
+    ),
   );
 }
 
@@ -99,60 +99,67 @@ class _LevelCard extends StatelessWidget {
     final progress = profile.xpForNextLevel == 0
         ? 0.0
         : (profile.xpIntoLevel / profile.xpForNextLevel).clamp(0.0, 1.0);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  radius: 26,
-                  backgroundColor: scheme.primaryContainer,
-                  child: Text(
-                    '${profile.level}',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      color: scheme.onPrimaryContainer,
+    const white = Colors.white;
+    return Container(
+      decoration: BoxDecoration(
+        gradient: studyHeroGradient(scheme),
+        borderRadius: BorderRadius.circular(24),
+      ),
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: white.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Text(
+                  '${profile.level}',
+                  style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: white),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Մակարդակ ${profile.level} · ${profile.rank.label}',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(color: white),
                     ),
-                  ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${profile.xp} XP',
+                      style: TextStyle(color: white.withValues(alpha: 0.85)),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Մակարդակ ${profile.level} · ${profile.rank.label}',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      Text(
-                        '${profile.xp} XP',
-                        style: TextStyle(color: scheme.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                ),
-                Chip(
-                  avatar: const Icon(Icons.local_fire_department, size: 18),
-                  label: Text('${profile.streak} օր'),
-                ),
-              ],
+              ),
+              HeroChip(icon: Icons.local_fire_department, label: '${profile.streak} օր'),
+            ],
+          ),
+          const SizedBox(height: 16),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: LinearProgressIndicator(
+              minHeight: 10,
+              value: progress,
+              color: white,
+              backgroundColor: white.withValues(alpha: 0.22),
             ),
-            const SizedBox(height: 12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: LinearProgressIndicator(minHeight: 10, value: progress),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Հաջորդ մակարդակին՝ ${profile.xpForNextLevel - profile.xpIntoLevel} XP',
-              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Հաջորդ մակարդակին՝ ${profile.xpForNextLevel - profile.xpIntoLevel} XP',
+            style: TextStyle(color: white.withValues(alpha: 0.85), fontSize: 12),
+          ),
+        ],
       ),
     );
   }
@@ -175,7 +182,8 @@ class _ResumeCard extends StatelessWidget {
     final chosenStage = stage;
     return Card(
       child: ListTile(
-        leading: const Icon(Icons.play_circle_outline, size: 32),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        leading: const IconBadge(icon: Icons.play_arrow_rounded),
         title: const Text('Շարունակել ուսուցումը'),
         subtitle: Text('${subject?.title ?? ''} · ${topic.title} · ${chosenStage.label}'),
         trailing: FilledButton(
@@ -207,11 +215,9 @@ class _SubjectCard extends StatelessWidget {
       child: ExpansionTile(
         shape: const Border(),
         collapsedShape: const Border(),
-        leading: CircleAvatar(
-          backgroundColor: color.withValues(alpha: 0.18),
-          child: Icon(Icons.auto_stories, color: color),
-        ),
-        title: Text(subject.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        leading: IconBadge(icon: Icons.auto_stories, color: color),
+        title: Text(subject.title, style: const TextStyle(fontWeight: FontWeight.w700)),
         subtitle: Padding(
           padding: const EdgeInsets.only(top: 6),
           child: Row(
@@ -276,7 +282,9 @@ class _TopicRow extends StatelessWidget {
         contentPadding: EdgeInsets.zero,
         leading: const Icon(Icons.lock_outline),
         title: Text(topic.title),
-        subtitle: Text('Բացվում է, երբ «${previous.title}» թեման յուրացնեք 50%-ով (առնվազն 5 պատասխան)։'),
+        subtitle: Text(
+          'Բացվում է, երբ «${previous.title}» թեման յուրացնեք 50%-ով (առնվազն 5 պատասխան)։',
+        ),
         enabled: false,
       );
     }
@@ -308,8 +316,7 @@ class _TopicRow extends StatelessWidget {
           Wrap(
             spacing: 8,
             children: [
-              for (final stage in Stage.values)
-                _stageChip(context, learn, profile, topic, stage),
+              for (final stage in Stage.values) _stageChip(context, learn, profile, topic, stage),
             ],
           ),
         ],
@@ -386,10 +393,7 @@ class _SubjectPicker extends StatelessWidget {
         ),
       ),
       actions: [
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Պատրաստ է'),
-        ),
+        FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Պատրաստ է')),
       ],
     );
   }

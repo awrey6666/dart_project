@@ -4,24 +4,36 @@ import 'package:flutter/material.dart';
 ///
 /// Լոգոն թափանցիկ ֆոնով է, ուստի բաց թեմայում օգտագործվում է մուգ տեքստով
 /// տարբերակը, մուգ թեմայում՝ սպիտակ տեքստով բնօրինակը։
+///
+/// Ֆայլերը կտրված են տառերի եզրով (առանց թափանցիկ դաշտերի) և 480 px բարձրության
+/// են, իսկ նկարը վերծանվում է ճիշտ էկրանի ֆիզիկական պիքսելների չափով, որպեսզի
+/// բարձր DPI էկրաններին էլ լինի սուր, առանց աղավաղման։
 class AppLogo extends StatelessWidget {
   const AppLogo({super.key, this.height = 40});
 
   static const _light = 'assets/images/logo_light.png';
   static const _dark = 'assets/images/logo_dark.png';
 
-  /// Լոգոյի բարձրությունը. լայնությունը հաշվվում է համամասնորեն (≈ 3.2 × height)։
+  /// Asset-ների լայնություն / բարձրություն (1701 × 480)։
+  static const aspectRatio = 1701 / 480;
+
   final double height;
 
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return Image.asset(
-      dark ? _dark : _light,
+    final pixelRatio = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+    return SizedBox(
       height: height,
-      fit: BoxFit.contain,
-      filterQuality: FilterQuality.medium,
-      semanticLabel: 'StudyMate',
+      width: height * aspectRatio,
+      child: Image.asset(
+        dark ? _dark : _light,
+        fit: BoxFit.contain,
+        cacheHeight: (height * pixelRatio).ceil(),
+        filterQuality: FilterQuality.high,
+        isAntiAlias: true,
+        semanticLabel: 'StudyMate',
+      ),
     );
   }
 }
@@ -40,7 +52,7 @@ class AppLogoTitle extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const AppLogo(height: 28),
+        const AppLogo(height: 24),
         const SizedBox(width: 12),
         Container(width: 1, height: 22, color: theme.colorScheme.outlineVariant),
         const SizedBox(width: 12),

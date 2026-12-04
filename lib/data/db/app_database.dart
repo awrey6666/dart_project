@@ -84,6 +84,17 @@ class AppDatabase {
     final instance = AppDatabase._(db, file.parent);
     try {
       instance._configure();
+      // Հին տարբերակի ֆայլը նախ ստուգվում է իր տարբերակի սխեմայով. եթե այն
+      // չի համապատասխանում, միգրացիան չի կիրառվում, իսկ ֆայլը պահվում է մի կողմ։
+      final current = db.userVersion;
+      if (existed &&
+          current > 0 &&
+          current < sql.length &&
+          !instance._matchesSchema(sql.take(current).toList())) {
+        db.close();
+        _quarantine(file, 'incompatible');
+        return _openFile(file, sql);
+      }
       instance._migrate(sql);
     } catch (_) {
       db.close();

@@ -374,6 +374,16 @@ class StudyData {
     );
   }
 
+  /// Նոր սովորողի պլանը՝ առանց որևէ տվյալի (և հետևաբար առանց միջինի)։
+  const StudyData.empty({this.themeMode = ThemeMode.system})
+    : subjects = const [],
+      lessons = const [],
+      notes = const [],
+      resources = const [],
+      homework = const [],
+      exams = const [],
+      grades = const [];
+
   factory StudyData.sample() {
     final now = DateTime.now();
     final day = DateTime(now.year, now.month, now.day);

@@ -12,45 +12,63 @@ import 'db/study_dao.dart';
 
 /// Ուսումնական պլանի պահոց՝ SQL բազայի վրա (տե՛ս [AppDatabase], [StudyDao])։
 ///
-/// Յուրաքանչյուր փոփոխություն (առարկա, դաս, տնային և այլն) գրվում է բազա
-/// անմիջապես՝ առանձին հարցումով։ Բոլոր մեթոդները սխալի դեպքում գցում են
-/// [StorageException]՝ օգտատիրոջը ցույց տալու հաղորդագրությամբ։
+/// Յուրաքանչյուր սովորող ունի իր պլանը. բոլոր կարդացող և գրող մեթոդները
+/// աշխատում են միայն [ownerId] հաշվի տվյալների հետ։ Յուրաքանչյուր փոփոխություն
+/// (առարկա, դաս, տնային և այլն) գրվում է բազա անմիջապես՝ առանձին հարցումով։
+/// Բոլոր մեթոդները սխալի դեպքում գցում են [StorageException]՝ օգտատիրոջը
+/// ցույց տալու հաղորդագրությամբ։
 class StudyRepository {
   StudyRepository({Directory? directory}) : _directory = directory; // ignore: prefer_initializing_formals
 
   static const _saveError = 'Չհաջողվեց պահել փոփոխությունը այս սարքում։';
+  static const _loadError = 'Չհաջողվեց բեռնել ուսումնական պլանը։';
+  static const _noOwner = 'Մուտք գործեք, որպեսզի պլանը պահվի ձեր հաշվում։';
 
   final Directory? _directory;
-  Future<StudyDao>? _dao;
+  Future<AppDatabase>? _db;
 
-  Future<StudyDao> get _studyDao => _dao ??= _openDao();
+  /// Ընթացիկ պլանի տերը (մուտք գործած սովորողը)։ `null`՝ ոչ ոք։
+  String? ownerId;
 
-  Future<StudyDao> _openDao() async {
+  Future<AppDatabase> get _database => _db ??= _open();
+
+  Future<AppDatabase> _open() async {
     try {
       final db = await AppDatabase.open(directory: _directory);
       LegacyJsonImport(db).runOnce();
-      return StudyDao(db);
+      return db;
     } catch (e) {
-      _dao = null; // հաջորդ անգամ նորից փորձել
+      _db = null; // հաջորդ անգամ նորից փորձել
       rethrow;
     }
   }
 
-  /// Բոլոր տվյալները, կամ `null`, եթե բազան դեռ դատարկ է։
-  Future<StudyData?> load() async {
+  Future<ThemeMode> loadThemeMode() async {
     try {
-      final dao = await _studyDao;
-      return dao.hasData ? dao.readAll() : null;
+      return StudyDao(await _database).themeMode;
     } catch (e) {
-      debugPrint('StudyRepository.load failed: $e');
-      return null;
+      debugPrint('StudyRepository.loadThemeMode failed: $e');
+      return ThemeMode.system;
     }
   }
 
-  /// Պահում է ամբողջ պլանը (սկզբնական լցում)։
+  /// [owner]-ի ամբողջ պլանը։ Նոր սովորողի համար՝ դատարկ պլան։
+  Future<StudyData> loadFor(String owner) async {
+    try {
+      return StudyDao(await _database, owner).readAll();
+    } on StorageException {
+      rethrow;
+    } catch (e) {
+      debugPrint('StudyRepository.loadFor failed: $e');
+      throw StorageException(_loadError, e);
+    }
+  }
+
+  /// Պահում է ընթացիկ տիրոջ ամբողջ պլանը (սկզբնական լցում)։
   Future<void> saveAll(StudyData data) => _run((dao) => dao.replaceAll(data));
 
-  Future<void> saveThemeMode(ThemeMode mode) => _run((dao) => dao.saveThemeMode(mode));
+  Future<void> saveThemeMode(ThemeMode mode) =>
+      _run((dao) => dao.saveThemeMode(mode), needsOwner: false);
 
   Future<void> upsertSubject(Subject subject) => _run((dao) => dao.upsertSubject(subject));
   Future<void> deleteSubject(String id) => _run((dao) => dao.deleteSubject(id));
@@ -74,9 +92,11 @@ class StudyRepository {
   Future<void> upsertGrade(GradeItem item) => _run((dao) => dao.upsertGrade(item));
   Future<void> deleteGrade(String id) => _run((dao) => dao.deleteGrade(id));
 
-  Future<void> _run(void Function(StudyDao dao) body) async {
+  Future<void> _run(void Function(StudyDao dao) body, {bool needsOwner = true}) async {
+    final owner = ownerId;
+    if (needsOwner && owner == null) throw const StorageException(_noOwner);
     try {
-      body(await _studyDao);
+      body(StudyDao(await _database, owner));
     } on StorageException {
       rethrow;
     } catch (e) {

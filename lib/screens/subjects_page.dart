@@ -80,6 +80,8 @@ class SubjectsPage extends StatelessWidget {
           right: 16,
           bottom: 16,
           child: FloatingActionButton.extended(
+            // Ներդիրները միաժամանակ ծառի մեջ են (IndexedStack), ուստի tag-երը տարբեր են։
+            heroTag: 'fab-subjects',
             onPressed: () => _edit(context),
             icon: const Icon(Icons.add),
             label: const Text('Առարկա'),
